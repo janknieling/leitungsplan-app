@@ -92,7 +92,16 @@ Eigene Änderungen in der App ändern die Kennung nicht, sie stehen daneben. Dat
 
 ### daten.json
 
-Die Abschnitte `orte`, `geraete`, `kreise`, `kabel`, `rohre` und `lage` sind Listen. Die Spalten stehen am Anfang von `abgleich.py`, die erste ist jeweils der Schlüssel. Fehlende Felder bleiben leer. `wege` enthält Verläufe im 2D-Plan: `kabel`, `von`, `nach` und `punkte` als `[Geschoss, x, y]`. Ohne Eintrag zeichnet die App eine gerade Verbindung.
+Die Abschnitte `orte`, `geraete`, `kreise`, `kabel`, `rohre` und `lage` sind Listen. Die Spalten stehen am Anfang von `abgleich.py`, die erste ist jeweils die sichtbare ID. Fehlende Felder bleiben leer. `wege` enthält Verläufe im 2D-Plan: `kabel`, `von`, `nach` und `punkte` als `[Geschoss, x, y]`. Ohne Eintrag zeichnet die App eine gerade Verbindung.
+
+### Feste ID im Hintergrund
+
+Die letzte Spalte `schluessel` ist die feste ID eines Eintrags, acht zufällige Zeichen wie `k7m2x9qa`. Angezeigt wird sie nicht. Es gibt sie in `orte`, `geraete`, `kreise`, `kabel`, `rohre`, `netzgeraete` und `ports`. `racks` und `lage` gehören zu ihrem Ort.
+
+- Verweise wie `kreise.kabel` oder `kabel.von` nennen weiter die sichtbare ID, damit die Dateien lesbar bleiben.
+- Steht in den Dateien bei gleichem `schluessel` eine andere sichtbare ID, benennt der Abgleich den Eintrag in der App um, samt Verweisen, Ports und Notizen. In den Dateien selbst müssen auch die Verweise angepasst sein.
+- Fehlt der Schlüssel, vergibt ihn die App. Bei zwei verschiedenen gilt der aus der Datei. In CSV-Dateien ergänzt ihn `python3 abgleich.py --schluessel <Ordner>`.
+- Beim Kopieren einer Zeile die Spalte leeren. Doppelte Schlüssel lehnt die App ab.
 
 Freiwillig sind `racks`, `netzgeraete` und `ports`. Fehlt einer davon, bleibt er in der App, wie er ist. `einbau` ist das Zubehör eines Racks, `he` bei Geräten die unterste belegte Höheneinheit, `ports` eine Liste wie `24` oder `8, SFP1, SFP2`. In `ports` stehen nur Ports, zu denen es etwas zu sagen gibt. `patch` ist der Port oder das Gerät am Patchkabel, `ziel` freier Text, `status` ist `belegt`, `reserviert`, `frei` oder leer.
 

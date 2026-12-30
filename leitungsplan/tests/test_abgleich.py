@@ -1,6 +1,6 @@
 import copy, pathlib, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from abgleich import TABELLEN, csv_lesen, ZEICHEN, csv_text, haupt, kuerzel_von, neue_nummer, zusammen
+from abgleich import TABELLEN, csv_lesen, ZEICHEN, csv_text, haupt, kuerzel_von, neue_nummer, ohne_schluessel, schluessel_ergaenzen, umbenennen, zusammen
 import json
 
 leer = lambda t, i, **k: {**{s: None if s in ('x', 'y', 'x_schema', 'y_schema') else '' for s in TABELLEN[t][1]}, TABELLEN[t][1][0]: i, **k}
@@ -110,6 +110,29 @@ class Test(unittest.TestCase):
         self.A['kabel']['W002']['typ'] = 'NYM'; self.assertEqual(self.z()[1]['widersprueche'][0]['art'], 'geloescht')
         self.assertIn('W002', self.z({'kabel:W002': 'app'})[0]['kabel']); self.assertNotIn('W002', self.z({'kabel:W002': 'datei'})[0]['kabel'])
 
+    def schluessel(self):
+        for S in (self.B, self.A, self.D):
+            for t in S:
+                for i, z in S[t].items():
+                    if 'schluessel' in z: z['schluessel'] = f'k-{t}-{i}'
+
+    def test_umbenennen(self):
+        """Ein Verteiler heißt in den Dateien anders. Eigene Änderungen und neue Einträge der App ziehen mit."""
+        for S in (self.B, self.A, self.D): S['geraete']['HV-F2'] = leer('geraete', 'HV-F2', speisung='HV-F1', ort='HV'); S['kreise']['HV-01']['geraete'] = 'HV-F1+HV-F2 > HV-F2'; S['kabel']['W002'].update(von='HV, HV-F1:3')
+        self.schluessel(); um = {'HV': 'UV', 'HV-F1': 'UV-F1', 'HV-01': 'UV-01'}; umbenennen(self.D, um)
+        self.A['geraete']['HV-F1']['daten'] = 'B10'; self.A['kabel']['W009'] = leer('kabel', 'W009', von='HV-F1', nach='HV', bezeichnung='neu')
+        E, r = self.z()
+        self.assertEqual((r['widersprueche'], r['umbenannt'], r['aus_datei'], r['aus_app']), ([], um, [], ['UV-F1', 'W009']))
+        self.assertEqual((E['geraete']['UV-F1']['daten'], E['geraete']['HV-F2']['speisung'], E['geraete']['HV-F2']['ort'], E['kreise']['UV-01']['geraete'], E['kabel']['W002']['von'], E['kabel']['W009']['von'], E['kabel']['W009']['nach'], E['kabel']['W001']['stromkreis'], [*E['lage']]), ('B10', 'UV-F1', 'UV', 'UV-F1+HV-F2 > HV-F2', 'UV, UV-F1:3', 'UV-F1', 'UV', 'UV-01', ['UV']))
+        self.pruefe(E)
+
+    def test_umbenennen_platz_belegt(self):
+        """Der Zielplatz ist in den Dateien gelöscht: geht. Hat ihn jemand in der App geändert: Rückfrage statt stillem Verlust."""
+        self.schluessel(); z = self.D['kreise'].pop('HV-01'); self.D['kreise']['HV-02'] = {**z, 'id': 'HV-02'}; self.D['kabel']['W001']['stromkreis'] = 'HV-02'
+        E, r = self.z(); self.assertEqual((r['widersprueche'], r['umbenannt'], sorted(E['kreise']), E['kreise']['HV-02']['kabel']), ([], {'HV-01': 'HV-02'}, ['HV-02', 'HV-03'], 'W001')); self.pruefe(E)
+        self.A['kreise']['HV-02'].update(bezeichnung='Herd', status='Bestand')
+        E, r = self.z(); self.assertEqual((r['umbenannt'], {w['id'] for w in r['widersprueche']}), ({}, {'HV-02'}))
+
     def test_csv_und_befehl(self):
         self.A['geraete']['HV-F1'].update(daten='B10', offen='a; "b"'); self.D['orte']['HV']['name'] = 'Keller'
         for t in TABELLEN: self.assertEqual(csv_lesen(t, csv_text(t, self.A[t].values())), self.A[t])
@@ -120,8 +143,12 @@ class Test(unittest.TestCase):
                 for n, (d, _) in TABELLEN.items(): (o / f'{d}.csv').write_text(csv_text(n, s[n].values()), encoding='utf-8')
             (t / 'export/abgleich').mkdir(); (t / 'export/abgleich/basis.json').write_text(json.dumps(self.B))
             self.assertEqual(haupt(t / 'export', t / 'repo', True), 0)
-            self.assertEqual(csv_lesen('geraete', (t / 'repo/betriebsmittel.csv').read_text(encoding='utf-8')), self.A['geraete'])
-            self.assertEqual(csv_lesen('orte', (t / 'repo/orte.csv').read_text(encoding='utf-8')), self.D['orte'])
+            lies = lambda n, d: csv_lesen(n, (t / f'repo/{d}.csv').read_text(encoding='utf-8')); ohne = lambda S: {i: ohne_schluessel(z) for i, z in S.items()}
+            self.assertEqual((ohne(lies('geraete', 'betriebsmittel')), ohne(lies('orte', 'orte'))), (ohne(self.A['geraete']), ohne(self.D['orte'])))
+            self.assertTrue(lies('orte', 'orte')['HV']['schluessel'])
+            (t / 'repo/orte.csv').write_text(csv_text('orte', [*lies('orte', 'orte').values(), leer('orte', 'WP')]), encoding='utf-8'); vor = lies('orte', 'orte')
+            schluessel_ergaenzen(t / 'repo'); nach = lies('orte', 'orte')
+            self.assertEqual((nach['HV'], bool(nach['WP']['schluessel'])), (vor['HV'], True))
 
 
 if __name__ == '__main__': unittest.main()

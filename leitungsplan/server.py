@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, MIT_ALT, auffuellen, kennung, kuerzel_von, neue_nummer, pruefsumme
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, MIT_ALT, MIT_SCHLUESSEL, auffuellen, kennung, kuerzel_von, mit_schluessel, neue_id, neue_nummer, neuer_schluessel, ohne_schluessel, umbenannt, pruefsumme
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -60,10 +60,10 @@ def einrichten():
         if db.execute('PRAGMA user_version').fetchone()[0] > SCHEMA_VERSION: sys.exit('Die Datenbank stammt von einer neueren Version der App.')
         for t, (_, sp) in TABELLEN.items():
             db.execute(f'CREATE TABLE IF NOT EXISTS {t} ({", ".join(s + (" REAL" if s in ZAHLEN else " TEXT NOT NULL DEFAULT \'\'") + (" PRIMARY KEY" if i == 0 else "") for i, s in enumerate(sp))})')
-        if 'einbau' not in [s[1] for s in db.execute('PRAGMA table_info(racks)')]: db.execute("ALTER TABLE racks ADD COLUMN einbau TEXT NOT NULL DEFAULT ''")  # 0.12.0
-        if 'duplex' not in [s[1] for s in db.execute('PRAGMA table_info(kabel)')]: db.execute("ALTER TABLE kabel ADD COLUMN duplex TEXT NOT NULL DEFAULT ''")  # 0.14.0
-        for t in MIT_ALT:
-            if 'alt' not in [s[1] for s in db.execute(f'PRAGMA table_info({t})')]: db.execute(f"ALTER TABLE {t} ADD COLUMN alt TEXT NOT NULL DEFAULT ''")  # 0.15.0, netzgeraete 0.16.0
+            da = {s[1] for s in db.execute(f'PRAGMA table_info({t})')}
+            for s in sp:  # Spalten, die seit der ersten Version dazugekommen sind
+                if s not in da: db.execute(f"ALTER TABLE {t} ADD COLUMN {s} {'REAL' if s in ZAHLEN else 'TEXT NOT NULL DEFAULT ' + chr(39) * 2}")
+            if t in MIT_SCHLUESSEL: db.executemany(f'UPDATE {t} SET schluessel=? WHERE rowid=?', [(neuer_schluessel(), r[0]) for r in db.execute(f"SELECT rowid FROM {t} WHERE schluessel=''").fetchall()])
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
@@ -88,6 +88,7 @@ def lege(db, t, neu, wer):
     """Datensatz anlegen oder ändern, dazu ein Eintrag in aenderungen"""
     sp = TABELLEN[t][1]; i = neu[sp[0]]; alt = hole(db, t, i)
     z = {**{s: None if s in ZAHLEN else '' for s in sp}, **(alt or {}), **{k: v for k, v in neu.items() if k in sp}}
+    if t in MIT_SCHLUESSEL: z['schluessel'] = (alt or {}).get('schluessel') or neuer_schluessel()
     if z == alt: return z
     # Kein REPLACE: So bleibt die Reihenfolge der Zeilen im Export gleich
     db.execute(f'INSERT INTO {t} ({",".join(sp)}) VALUES ({",".join("?" * len(sp))}) ON CONFLICT({sp[0]}) DO UPDATE SET {",".join(f"{s}=excluded.{s}" for s in sp[1:])}', [z[s] for s in sp])
@@ -122,10 +123,13 @@ def kuerzel_neu(db, g, typ=''):
 
 
 def umnummern(db, um):
-    """Notizen, auch die an Ports, und Wege im Raum auf neue Nummern umstellen"""
-    for alt, neu in um.items():
-        for r in db.execute('SELECT id FROM notizen WHERE id=? OR id LIKE ?', (alt, alt + ':%')).fetchall(): db.execute('UPDATE OR IGNORE notizen SET id=? WHERE id=?', (neu + r[0][len(alt):], r[0]))
-        db.execute('UPDATE objekte SET leitung=? WHERE leitung=?', (neu, alt))
+    """Notizen, auch die an Ports, und Wege im Raum auf neue IDs umstellen. Alles auf einmal, damit auch ein Tausch geht."""
+    if not um: return
+    N = {}
+    for r in db.execute('SELECT * FROM notizen').fetchall():
+        i = neue_id(r['id'], um); N[i] = (i, N[i][1] + '\n' + r['text'], max(N[i][2], r['zeit'])) if i in N else (i, r['text'], r['zeit'])
+    db.execute('DELETE FROM notizen'); db.executemany('INSERT INTO notizen VALUES (?,?,?)', N.values())
+    db.executemany('UPDATE objekte SET leitung=? WHERE id=?', [(um[r['leitung']], r['id']) for r in db.execute('SELECT id, leitung FROM objekte').fetchall() if r['leitung'] in um])
 
 
 def liste(db, t): return [dict(r) for r in db.execute(f'SELECT * FROM {t} ORDER BY rowid')]
@@ -152,7 +156,7 @@ def alles(db):
     d['wege'] = [json.loads(r['daten']) for r in db.execute('SELECT daten FROM wege ORDER BY nr')]
     d['notizen'] = {r['id']: {'text': r['text'], 'zeit': r['zeit']} for r in db.execute('SELECT * FROM notizen')}
     B, A = basis(db), bestand(db)
-    eigene = sorted({i for t in TABELLEN for i in {*A[t], *B[t]} if A[t].get(i) != B[t].get(i)})
+    eigene = sorted({i for t in TABELLEN for i in {*A[t], *B[t]} if ohne_schluessel(A[t].get(i)) != ohne_schluessel(B[t].get(i))})
     im_modell = [r[0] for r in db.execute('SELECT DISTINCT leitung FROM objekte WHERE leitung IS NOT NULL')]
     return {'server': 1, 'im_modell': im_modell, 'eigene': eigene, 'stand': datetime.now().strftime('%d.%m.%Y'), 'leer': not d['orte'], **d}
 
@@ -171,6 +175,10 @@ def lies_dateien(b):
         try: aus[t] = {text(x[sp[0]]): {s: (float(x[s]) if x.get(s) not in (None, '') else None) if s in ZAHLEN else text(x.get(s), 2000) for s in sp} for x in z}
         except (TypeError, ValueError): raise Fehler(f'daten.json: Abschnitt {t} enthält eine ungültige Zahl')
         if len(aus[t]) != len(z): raise Fehler(f'daten.json: doppelte ID in {t}')
+        if t in MIT_SCHLUESSEL:
+            da = {}
+            for i, x in aus[t].items():
+                if x['schluessel'] and da.setdefault(x['schluessel'], i) != i: raise Fehler(f"daten.json: {i} und {da[x['schluessel']]} haben denselben Schlüssel. Bei der kopierten Zeile die Spalte leeren.")
     if not isinstance(d.get('wege'), list): raise Fehler('daten.json: Abschnitt wege fehlt')
     return aus, [{k: v for k, v in w.items() if k != 'teile'} for w in d['wege']]
 
@@ -193,6 +201,7 @@ def basis(db):
 
 def ersetzen(db, E, B, wege, grundriss):
     """Ganzen Bestand schreiben. B ist der neue gemeinsame Stand."""
+    E = mit_schluessel(E)
     for t, (_, sp) in TABELLEN.items():
         db.execute(f'DELETE FROM {t}')
         db.executemany(f'INSERT INTO {t} ({",".join(sp)}) VALUES ({",".join("?" * len(sp))})', [[z[s] for s in sp] for z in E[t].values()])
@@ -240,8 +249,9 @@ def einspielen(db, b, wer):
     if db.execute('SELECT 1 FROM orte').fetchone():
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
+    um = umbenannt(*(auffuellen(bestand(db)),) * 2, D)
     ersetzen(db, D, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
-    umnummern(db, {z['alt']: i for t in MIT_ALT for i, z in D[t].items() if z['alt'] and z['alt'] not in D[t]})
+    umnummern(db, um)
     protokoll(db, wer, 'import', '', None, {t: len(D[t]) for t in TABELLEN})
     return {'ok': 1}
 

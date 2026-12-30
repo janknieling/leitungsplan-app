@@ -1,5 +1,5 @@
 """Aufruf: python3 -m unittest discover leitungsplan/tests"""
-import csv, http.client, io, json, os, pathlib, sqlite3, subprocess, sys, tempfile, threading, time, unittest, zipfile
+import csv, http.client, io, json, os, pathlib, re, sqlite3, subprocess, sys, tempfile, threading, time, unittest, zipfile
 
 T = tempfile.mkdtemp()
 os.environ.update(DATEN=T + '/data', EXPORT=T + '/share', NUR_INGRESS='0')
@@ -239,7 +239,7 @@ class Test(unittest.TestCase):
         self.ruf('POST', 'notiz', {'id': w, 'text': 'meine'})
         # Datenbank von vor 0.7.0: der gemeinsame Stand kommt aus dem Protokoll
         db = server.verbinde()
-        with db: b = server.basis(db); db.execute("DELETE FROM ablage WHERE name='basis'"); self.assertEqual(server.basis(db), b)
+        with db: b = server.basis(db); db.execute("DELETE FROM ablage WHERE name='basis'"); o = lambda S: {t: {i: server.ohne_schluessel(z) for i, z in x.items()} for t, x in S.items()}; self.assertEqual(o(server.basis(db)), o(b))
         db.close()
         neu = {**DATEN, 'geraete': [{**DATEN['geraete'][0], 'daten': 'C16'}, DATEN['geraete'][1]], 'kabel': [*DATEN['kabel'], kabel(w)]}
         c, r = self.ruf('POST', 'abgleich', {**e, 'daten': neu, 'fertig': True})
@@ -274,7 +274,7 @@ class Test(unittest.TestCase):
         x = self.ruf('POST', 'duplex', {'gewerk': 'netzwerk', 'bezeichnung': 'Paar', 'typ': 'CAT7'})[1]
         self.assertEqual({z['id']: z['duplex'] for z in self.ruf('GET', 'daten')[1]['kabel'] if z['id'] in x.values()}, {x['id']: '', x['duplex']: x['id']})
         # Export mit neuen Nummern in Dateien, die noch die alten haben, und umgekehrt
-        self.assertIn(';W005\n', server.exportdateien()['daten/kabel.csv'])
+        self.assertIn(';W005;', server.exportdateien()['daten/kabel.csv'])
         self.ruf('POST', 'notiz', {'id': 'ST5AK', 'text': ''}); self.ruf('POST', 'modell', {'leitungen': WEGE}); self.ruf('POST', 'import', {**e, 'ersetzen': True})
 
     def test_dosen_umstellen(self):
@@ -289,6 +289,32 @@ class Test(unittest.TestCase):
         self.assertEqual(({z['id']: z['alt'] for z in d['netzgeraete']}, {z['id']: (z['geraet'], z['patch']) for z in d['ports']}), ({'ND7K3': 'ND001', 'ND002': ''}, {'ND7K3:1': ('ND7K3', ''), 'ND002:1': ('ND002', 'ND7K3:1'), 'ND7K3:2': ('ND7K3', '')}))
         self.assertEqual((sorted(d['notizen']), {z['id']: z['nach'] for z in d['kabel']}['ST3T4'], 'ND001' in json.dumps(d['ports'])), (['ND7K3', 'ND7K3:1'], 'ND7K3:1', False))
         for i in d['notizen']: self.ruf('POST', 'notiz', {'id': i, 'text': ''})
+        self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
+
+    def test_feste_id(self):
+        """Umziehen und Tauschen von Stromkreisen: Die feste ID hält Kabel und Notizen zusammen. Nichts davon gilt als Änderung in der App."""
+        self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True}); d = self.ruf('GET', 'daten')[1]
+        S = [z['schluessel'] for t in server.MIT_SCHLUESSEL for z in d[t]]
+        self.assertTrue(all(re.fullmatch('[a-hj-np-z][0-9a-hj-np-z]{7}', s) for s in S)); self.assertEqual((len(set(S)), d['eigene']), (len(S), []))
+        neu = json.loads(json.dumps(DATEN))
+        for t in server.MIT_SCHLUESSEL:
+            for n, z in enumerate(neu.get(t, [])): z['schluessel'] = f'{t}{n}'
+        r = self.ruf('POST', 'abgleich', {'daten': neu, 'grundriss': GRUND, 'fertig': 1})[1]
+        self.assertEqual((r['fertig'], r['aus_datei'], r['aus_app'], r['umbenannt']), (True, [], [], {}))
+        db = server.verbinde(); k = server.hole(db, 'kreise', 'HV-02'); self.assertEqual(k['schluessel'], neu['kreise'][[z['id'] for z in neu['kreise']].index('HV-02')]['schluessel'])
+        with db: server.lege(db, 'kreise', {'id': 'HV-02', 'offen': 'x', 'schluessel': 'anders'}, 't'); server.lege(db, 'kreise', {'id': 'HV-02', 'offen': k['offen']}, 't')
+        self.assertEqual(server.hole(db, 'kreise', 'HV-02'), k); db.close()
+        for i in ('HV-02', 'HV-03'): self.ruf('POST', 'notiz', {'id': i, 'text': i})
+        um = {'HV-02': 'HV-03', 'HV-03': 'HV-02'}; self.assertTrue({*um} <= {z['id'] for z in neu['kreise']})
+        for z in neu['kreise']: z['id'] = um.get(z['id'], z['id'])
+        for z in neu['kabel']:
+            for f in ('von', 'nach', 'stromkreis'): z[f] = um.get(z.get(f, ''), z.get(f, ''))
+        r = self.ruf('POST', 'abgleich', {'daten': neu, 'grundriss': GRUND, 'fertig': 1})[1]; d = self.ruf('GET', 'daten')[1]
+        self.assertEqual((r['fertig'], r['widersprueche'], r['umbenannt'], r['aus_datei'], r['aus_app'], d['eigene']), (True, [], um, [], [], []))
+        self.assertEqual({i: n['text'] for i, n in d['notizen'].items() if i in um}, {'HV-02': 'HV-03', 'HV-03': 'HV-02'})
+        neu['kreise'][1]['schluessel'] = neu['kreise'][0]['schluessel']
+        s, r = self.ruf('POST', 'abgleich', {'daten': neu, 'grundriss': GRUND}); self.assertEqual(s, 400); self.assertIn('denselben Schlüssel', r['fehler'])
+        for i in um: self.ruf('POST', 'notiz', {'id': i, 'text': ''})
         self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
 
     def test_gleichzeitig(self):

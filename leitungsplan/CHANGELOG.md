@@ -4,7 +4,9 @@
 
 - Netzwerkdosen bekommen eine zufällige Nummer wie die Leitungen, zum Beispiel `ND3T4`.
 - Vorhandene Dosen benennt der Abgleich um, sobald die Dateien die neuen Nummern haben, samt Ports, Kabeln und Notizen. Suche und Etikett-Scan finden auch die frühere Nummer.
-- `netzgeraete.csv` hat am Ende die neue Spalte `alt`. Dateien ohne diese Spalte gehen weiter.
+- Orte, Geräte, Stromkreise, Leitungen, Netzgeräte und Ports haben im Hintergrund eine feste ID (Spalte `schluessel`), die sich nie ändert. Heißt etwas in den Dateien anders, erkennt der Abgleich es daran und benennt es überall um, statt es zu löschen und neu anzulegen. Auch ein Tausch zweier Plätze geht.
+- `abgleich.py --schluessel <Ordner>` ergänzt fehlende feste IDs in den CSV-Dateien.
+- Neue Spalten am Ende: `alt` in `netzgeraete`, `schluessel` in sieben Tabellen. Dateien ohne diese Spalten gehen weiter.
 
 ## 0.15.0
 
