@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.13.1
+
+- Hausplan: Schilder und Leitungsnummern überdecken sich nicht mehr. Ist auf der Leitung kein Platz, steht die Nummer daneben und ein Strich führt zur Leitung. Findet sich auch dort keiner, entfällt die Nummer in dieser Ansicht, die gewählte Leitung behält ihre immer.
+- Wer mit der Maus über eine Leitung fährt, sieht Nummer und Bezeichnung.
+- Schilder decken die Namen der Geschosse nicht mehr zu.
+- Zeitverlauf: Das 3D-Modell füllt genau die Höhe unter dem Kopf, ohne Spalt und ohne zweites Scrollen am Handy.
+
 ## 0.13.0
 
 - Oberfläche überarbeitet, Bedienung und Daten bleiben gleich.
