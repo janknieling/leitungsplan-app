@@ -60,6 +60,12 @@ Wer die Daten zusätzlich als Dateien pflegt, darf auf beiden Seiten ändern. Ve
 
 Grundrisse und Verläufe ändert die App nicht, da gilt immer die Datei.
 
+### Kennung des Datenstands
+
+Ganz unten auf der Seite steht eine Kennung wie `7F3A-91C2`. Sie wird aus dem Inhalt aller eingespielten Dateien berechnet, samt Zeitverlauf und `wissen.json`. Gleiche Kennung heißt gleicher Datenstand. Ob eine andere Kennung neuer oder älter ist, sagt sie nicht.
+
+Eigene Änderungen in der App ändern die Kennung nicht, sie stehen daneben. Daten aus einer Version vor 0.14.0 bekommen ihre Kennung beim nächsten Einspielen. Dafür müssen einmal alle Dateien dabei sein. `python3 abgleich.py --kennung <ZIP oder Ordner>` berechnet sie aus den Dateien.
+
 ## Dateiformate
 
 ### daten.json

@@ -4,7 +4,7 @@ import csv, http.client, io, json, os, pathlib, sqlite3, subprocess, sys, tempfi
 T = tempfile.mkdtemp()
 os.environ.update(DATEN=T + '/data', EXPORT=T + '/share', NUR_INGRESS='0')
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import chat, server
+import abgleich, chat, server
 
 kabel = lambda i, **k: {'id': i, 'bezeichnung': 'Test', 'status': 'Bestand', 'gewerk': 'strom', **k}
 DATEN = {
@@ -148,6 +148,37 @@ class Test(unittest.TestCase):
         self.assertNotIn('teile', server.exportdateien()['daten/wege.yaml'])
         self.assertTrue(list(server.DATEN.glob('vor-import-*.sqlite')))
         self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True}); self.ruf('POST', 'notiz', {'id': 'W005', 'text': ''})
+
+    def test_stand_kennung(self):
+        stand = lambda: self.ruf('GET', 'daten')[1]['datenstand']
+        html = '<!doctype html><p>ä</p>\r\n'
+        alle = {'daten.json': DATEN, 'grundriss.json': GRUND, 'haus-im-zeitverlauf.html': html, 'leitungen.json': WEGE}
+        db = server.verbinde(); self.addCleanup(db.close)
+        with db: db.execute("UPDATE ablage SET name='chat_weg' WHERE name='chat'")  # ohne wissen.json aus test_chat
+        self.assertEqual(self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})[0], 200); vorher = stand()['kennung']
+        self.assertEqual(self.ruf('POST', 'modell', {'html': html, 'leitungen': WEGE})[0], 200)
+        nach = stand(); k = nach['kennung']
+        self.assertRegex(k, '^[0-9A-F]{4}-[0-9A-F]{4}$'); self.assertNotEqual(k, vorher); self.assertEqual([z['name'] for z in nach['dateien']], list(alle))
+        # Eigene Änderungen ändern die Kennung nicht
+        self.ruf('POST', 'aendern', {'tabelle': 'kreise', 'id': 'HV-03', 'offen': 'Kennung'})
+        self.assertEqual((stand()['kennung'], self.ruf('GET', 'daten')[1]['eigene']), (k, ['HV-03']))
+        self.assertTrue(self.ruf('POST', 'abgleich', {'daten': DATEN, 'grundriss': GRUND, 'fertig': 1})[1]['fertig']); self.assertEqual(stand()['kennung'], k)
+        # Andere Schreibweise, gleicher Inhalt. Der Befehl rechnet wie die App.
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            for n, i in alle.items(): (t / n).write_bytes((i if isinstance(i, str) else json.dumps(i, indent=3, sort_keys=True).replace(': 9\n', ': 9.0\n')).encode())
+            self.assertIn('9.0', (t / 'daten.json').read_text())
+            with zipfile.ZipFile(t / 'x.zip', 'w') as z: [z.write(t / n, 'ordner/' + n) for n in alle]
+            self.assertEqual((abgleich.kennung_von(t), abgleich.kennung_von(t / 'x.zip')), (k, k))
+        p = lambda **d: self.ruf('POST', 'kennung', {'dateien': d})
+        self.assertEqual(p(**alle)[1], {'kennung': k, 'jetzt': k})
+        self.assertNotEqual(p(**{'leitungen.json': {**WEGE, 'hinweis': 'neu'}})[1]['kennung'], k)
+        self.assertEqual((p()[0], p(**{'x.json': 1})[0], stand()['kennung']), (400, 400, k))
+        # Vor 0.14.0 eingespielt: noch keine Kennung, erst wenn alle Dateien einmal neu da sind
+        with db: db.execute("DELETE FROM ablage WHERE name='kennungen'")
+        self.assertEqual((stand()['kennung'], p(**{'leitungen.json': WEGE})[1]['kennung'], p(**alle)[1]), ('', '', {'kennung': k, 'jetzt': ''}))
+        with db: db.execute("UPDATE ablage SET name='chat' WHERE name='chat_weg'")
+        self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
 
     def test_bearbeiten(self):
         a = lambda t, i, **k: self.ruf('POST', 'aendern', {'tabelle': t, 'id': i, **k})

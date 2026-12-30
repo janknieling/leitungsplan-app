@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, kennung, pruefsumme
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -179,6 +179,38 @@ def ersetzen(db, E, B, wege, grundriss):
     for n, d in (('grundriss', grundriss), ('basis', B)): db.execute('INSERT OR REPLACE INTO ablage VALUES (?,?)', (n, json.dumps(d, ensure_ascii=False)))
 
 
+def merke(db, **inhalte):
+    """Prüfsummen der eingespielten Dateien. Änderungen in der App lassen sie unberührt."""
+    r = db.execute("SELECT daten FROM ablage WHERE name='kennungen'").fetchone()
+    K = json.loads(r[0]) if r else {}
+    for n, i in inhalte.items(): K[NAMEN[n]] = {'summe': pruefsumme(i), 'zeit': jetzt()}
+    db.execute("INSERT OR REPLACE INTO ablage VALUES ('kennungen',?)", (json.dumps(K),))
+
+
+NAMEN = {'daten': 'daten.json', 'grundriss': 'grundriss.json', 'html': 'haus-im-zeitverlauf.html', 'leitungen': 'leitungen.json', 'wissen': 'wissen.json'}
+
+
+def datenstand(db, neu=None):
+    """Kennung des eingespielten Datenstands, mit neu so, wie sie nach dem Einspielen dieser Dateien wäre.
+    Leer, solange eine Datei noch aus einer Version vor 0.14.0 stammt."""
+    ablage = {r[0]: r[1] for r in db.execute("SELECT name, CASE name WHEN 'kennungen' THEN daten END FROM ablage")}
+    K = json.loads(ablage.get('kennungen') or '{}') | {n: {'summe': pruefsumme(i), 'zeit': ''} for n, i in (neu or {}).items()}
+    da = {'daten.json': 'grundriss' in ablage, 'grundriss.json': 'grundriss' in ablage, 'haus-im-zeitverlauf.html': MODELL.exists(), 'leitungen.json': 'raum_stand' in ablage, 'wissen.json': 'chat' in ablage}
+    dateien = [{'name': n, 'kennung': K[n]['summe'][:4].upper() if n in K else '', 'zeit': K[n]['zeit'] if n in K else ''} for n in DATEIEN if da[n] or n in (neu or {})]
+    voll = dateien and all(d['kennung'] for d in dateien)
+    return {'kennung': kennung({d['name']: K[d['name']]['summe'] for d in dateien}) if voll else '', 'zeit': max((d['zeit'] for d in dateien), default=''), 'dateien': dateien}
+
+
+def kennung_pruefen(b):
+    """Kennung nach dem Einspielen der ausgewählten Dateien. Ändert nichts."""
+    d = b.get('dateien')
+    if not isinstance(d, dict) or not d or not set(d) <= set(DATEIEN): raise Fehler('Unbekannte Datei')
+    with schloss:
+        db = verbinde()
+        try: return {'kennung': datenstand(db, d)['kennung'], 'jetzt': datenstand(db)['kennung']}
+        finally: db.close()
+
+
 def einspielen(db, b, wer):
     """Erster Import aus daten.json und grundriss.json. Vorhandenes nur mit ersetzen, vorher Kopie."""
     D, wege = lies_dateien(b)
@@ -186,7 +218,7 @@ def einspielen(db, b, wer):
     if db.execute('SELECT 1 FROM orte').fetchone():
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
-    ersetzen(db, D, D, wege, b['grundriss'])
+    ersetzen(db, D, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
     protokoll(db, wer, 'import', '', None, {t: len(D[t]) for t in TABELLEN})
     return {'ok': 1}
 
@@ -202,7 +234,7 @@ def abgleichen(db, b, wer):
     E, r = zusammen(B, A, D, loesung, letzte)
     if not b.get('fertig') or r['widersprueche']: return {**r, 'fertig': False}
     kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
-    ersetzen(db, E, D, wege, b['grundriss'])
+    ersetzen(db, E, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
     db.executemany('INSERT OR REPLACE INTO nummern VALUES (?,?)', letzte.items())
     for alt, neu in r['umnummeriert'].items(): db.execute('UPDATE notizen SET id=? WHERE id=?', (neu, alt))
     protokoll(db, wer, 'import', '', None, {'abgleich': {**r, 'loesung': loesung}})
@@ -531,6 +563,7 @@ def modell(db, b, wer):
     if html is not None:
         MODELL.parent.mkdir(exist_ok=True)
         neu = MODELL.with_suffix('.neu'); neu.write_text(html, encoding='utf-8'); neu.replace(MODELL)
+    merke(db, **({'html': html} if html is not None else {}), **({'leitungen': L} if L is not None else {}))
     protokoll(db, wer, 'modell', '', None, {'html': html is not None, 'leitungen': len(L['objekte']) if L is not None else None})
     return {'ok': 1}
 
@@ -595,6 +628,7 @@ def wissen(db, b, wer):
     """wissen.json für den Chat einspielen, ersetzt das vorige Wissen"""
     try: r = chat.einspielen(db, b.get('wissen'))
     except chat.ChatFehler as e: raise Fehler(str(e))
+    merke(db, wissen=b['wissen'])
     protokoll(db, wer, 'wissen', '', None, r)
     return {'ok': 1, **r}
 
@@ -733,7 +767,7 @@ class Seite(BaseHTTPRequestHandler):
             if p == '/api/daten':
                 with schloss:
                     db = verbinde()
-                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db)}
+                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db), 'datenstand': datenstand(db)}
                     finally: db.close()
                 return self.sende(200, {**d, 'export': status, 'modell': MODELL.exists()})
             if p == '/api/leitungen.json':
@@ -773,7 +807,7 @@ class Seite(BaseHTTPRequestHandler):
         a = self.path.split('?')[0].lstrip('/').removeprefix('api/')
         try:
             n = int(self.headers.get('Content-Length') or 0)
-            if a not in AKTIONEN and a != 'chat' or n > MAX_BYTES or n <= 0:
+            if a not in AKTIONEN and a not in ('chat', 'kennung') or n > MAX_BYTES or n <= 0:
                 self.close_connection = True; raise Fehler('Unbekannte oder zu große Anfrage')
             roh = self.rfile.read(n)
             # Formulare fremder Seiten können kein JSON schicken
@@ -782,6 +816,7 @@ class Seite(BaseHTTPRequestHandler):
             except ValueError: raise Fehler('Kein gültiges JSON')
             if not isinstance(b, dict): raise Fehler('Kein gültiges JSON')
             if a == 'chat': return self.sende(200, fragen(b))
+            if a == 'kennung': return self.sende(200, kennung_pruefen(b))
             wer = text(self.headers.get('X-Remote-User-Name') or self.headers.get('X-Remote-User-Id') or 'unbekannt', 80)
             with schloss:
                 db = verbinde()

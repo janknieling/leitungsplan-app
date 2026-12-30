@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.14.0
+
+- Ganz unten auf der Seite steht eine kurze Kennung des eingespielten Datenstands, zum Beispiel `7F3A-91C2`. Sie gilt für alle Dateien samt Zeitverlauf. Eigene Änderungen in der App ändern sie nicht, sie stehen daneben.
+- Beim Vergleichen vor dem Abgleich siehst du die neue und die bisherige Kennung, auch ob der Stand schon eingespielt ist.
+- `python3 abgleich.py --kennung <ZIP>` berechnet dieselbe Kennung aus den Dateien.
+- Die Zeile „Dateien: geschrieben am“ heißt jetzt „Export nach share/leitungsplan“, denn sie meint den Export und nicht die eingespielten Daten.
+
 ## 0.13.1
 
 - Hausplan: Schilder und Leitungsnummern überdecken sich nicht mehr. Ist auf der Leitung kein Platz, steht die Nummer daneben und ein Strich führt zur Leitung. Findet sich auch dort keiner, entfällt die Nummer in dieser Ansicht, die gewählte Leitung behält ihre immer.
