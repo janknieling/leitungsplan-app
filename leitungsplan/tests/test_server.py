@@ -4,7 +4,7 @@ import csv, http.client, io, json, os, pathlib, sqlite3, subprocess, sys, tempfi
 T = tempfile.mkdtemp()
 os.environ.update(DATEN=T + '/data', EXPORT=T + '/share', NUR_INGRESS='0')
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import chat, server
+import abgleich, chat, server
 
 kabel = lambda i, **k: {'id': i, 'bezeichnung': 'Test', 'status': 'Bestand', 'gewerk': 'strom', **k}
 DATEN = {
@@ -100,6 +100,32 @@ class Test(unittest.TestCase):
         vor = d('ports'); r = self.ruf('POST', 'abgleich', {'daten': DATEN, 'grundriss': GRUND, 'fertig': 1, 'loesung': {}})[1]
         self.assertEqual(d('ports'), vor); self.assertNotIn('NA-X01:2', r['aus_datei'])
 
+    def test_zwei_duplex(self):
+        n = lambda t, **k: self.ruf('POST', 'netz', {'tabelle': t, **k}); r = lambda w, **k: self.ruf('POST', w, {'gewerk': 'netzwerk', 'bezeichnung': 'Büro', **k})
+        d = lambda t: {z[server.TABELLEN[t][1][0]]: z for z in self.ruf('GET', 'daten')[1][t]}
+        n('racks', id='NC', neu=1, he='9', name='Rack C', geschoss='KG'); x = n('netzgeraete', ort='NC', art='Patchfeld', ports='6, SFP1', he='1')[1]['id']
+        a = r('duplex', von=x + ':1', typ='CAT7', laenge_m='12', status='Bestand', dose={'raum': 'Büro', 'geschoss': 'KG'})[1]; i, j, do = a['id'], a['duplex'], a['dose']
+        K = d('kabel'); self.assertEqual([(K[y]['von'], K[y]['nach'], K[y]['duplex'], K[y]['etikett']) for y in (i, j)], [(x + ':1', do + ':1', '', 'bereit'), (x + ':2', do + ':2', i, 'bereit')])
+        self.assertEqual((int(j[1:]) - int(i[1:]), d('netzgeraete')[do]['ports'], d('netzgeraete')[do]['raum']), (1, '2', 'Büro'))
+        # Belegt, letzter Port, benannter Port, fehlender Raum: nichts bleibt halb angelegt
+        vor = (len(d('kabel')), len(d('netzgeraete')))
+        for k in (dict(von=x + ':2'), dict(von=x + ':6'), dict(von=x + ':SFP1'), dict(von=x + ':3', nach=do + ':2'), dict(von=x + ':3', dose={}), dict(von=x + ':3', dose={'raum': ' '}), dict(von=x + ':1', dose={'raum': 'Bad'}), dict(gewerk='strom'), dict(bezeichnung='')):
+            if k.get('dose') == {}: continue
+            self.assertIn(r('duplex', **k)[0], (400, 404, 409), k)
+        self.assertEqual((len(d('kabel')), len(d('netzgeraete'))), vor)
+        # Typ, Länge und Stand gelten für beide Hälften, Enden und Bezeichnung nicht
+        self.assertEqual(r('leitung', id=j, bezeichnung='Rechts', typ='CAT7A', laenge_m='14', status='geplant')[0], 200)
+        self.assertEqual([d('kabel')[i][s] for s in ('bezeichnung', 'typ', 'laenge_m', 'status', 'von')], ['Büro', 'CAT7A', '14', 'geplant', x + ':1'])
+        # Vorhandene verbinden und trennen
+        e, f = r('leitung', nach='?')[1]['id'], r('leitung', nach='?')[1]['id']
+        self.assertEqual([r('leitung', id=e, duplex=y)[0] for y in (i, 'W001', e, 'W999')], [409, 400, 400, 400])
+        self.assertEqual((r('leitung', id=e, duplex=f.lower())[0], d('kabel')[e]['duplex'], d('kabel')[f]['duplex']), (200, '', e))
+        self.assertEqual((r('leitung', id=e, duplex='')[0], d('kabel')[f]['duplex']), (200, ''))
+        self.assertIn(';duplex', server.exportdateien()['daten/kabel.csv'].split('\n')[0])
+        # Dateien ohne die Spalte ändern nichts daran, entfernt wird das ganze Stück
+        self.assertTrue(self.ruf('POST', 'abgleich', {'daten': DATEN, 'grundriss': GRUND, 'fertig': 1})[1]['fertig']); self.assertEqual(d('kabel')[j]['duplex'], i)
+        self.assertEqual(self.ruf('POST', 'entfernen', {'id': j})[0], 200); self.assertEqual([d('kabel')[y]['status'] for y in (i, j)], ['entfernt'] * 2)
+
     def test_raum(self):
         L = WEGE; m = lambda **k: self.ruf('POST', 'modell', k)[0]
         self.assertEqual(self.ruf('GET', 'leitungen.json')[0], 404); self.assertFalse(self.ruf('GET', 'daten')[1]['modell'])
@@ -148,6 +174,37 @@ class Test(unittest.TestCase):
         self.assertNotIn('teile', server.exportdateien()['daten/wege.yaml'])
         self.assertTrue(list(server.DATEN.glob('vor-import-*.sqlite')))
         self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True}); self.ruf('POST', 'notiz', {'id': 'W005', 'text': ''})
+
+    def test_stand_kennung(self):
+        stand = lambda: self.ruf('GET', 'daten')[1]['datenstand']
+        html = '<!doctype html><p>ä</p>\r\n'
+        alle = {'daten.json': DATEN, 'grundriss.json': GRUND, 'haus-im-zeitverlauf.html': html, 'leitungen.json': WEGE}
+        db = server.verbinde(); self.addCleanup(db.close)
+        with db: db.execute("UPDATE ablage SET name='chat_weg' WHERE name='chat'")  # ohne wissen.json aus test_chat
+        self.assertEqual(self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})[0], 200); vorher = stand()['kennung']
+        self.assertEqual(self.ruf('POST', 'modell', {'html': html, 'leitungen': WEGE})[0], 200)
+        nach = stand(); k = nach['kennung']
+        self.assertRegex(k, '^[0-9A-F]{4}-[0-9A-F]{4}$'); self.assertNotEqual(k, vorher); self.assertEqual([z['name'] for z in nach['dateien']], list(alle))
+        # Eigene Änderungen ändern die Kennung nicht
+        self.ruf('POST', 'aendern', {'tabelle': 'kreise', 'id': 'HV-03', 'offen': 'Kennung'})
+        self.assertEqual((stand()['kennung'], self.ruf('GET', 'daten')[1]['eigene']), (k, ['HV-03']))
+        self.assertTrue(self.ruf('POST', 'abgleich', {'daten': DATEN, 'grundriss': GRUND, 'fertig': 1})[1]['fertig']); self.assertEqual(stand()['kennung'], k)
+        # Andere Schreibweise, gleicher Inhalt. Der Befehl rechnet wie die App.
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            for n, i in alle.items(): (t / n).write_bytes((i if isinstance(i, str) else json.dumps(i, indent=3, sort_keys=True).replace(': 9\n', ': 9.0\n')).encode())
+            self.assertIn('9.0', (t / 'daten.json').read_text())
+            with zipfile.ZipFile(t / 'x.zip', 'w') as z: [z.write(t / n, 'ordner/' + n) for n in alle]
+            self.assertEqual((abgleich.kennung_von(t), abgleich.kennung_von(t / 'x.zip')), (k, k))
+        p = lambda **d: self.ruf('POST', 'kennung', {'dateien': d})
+        self.assertEqual(p(**alle)[1], {'kennung': k, 'jetzt': k})
+        self.assertNotEqual(p(**{'leitungen.json': {**WEGE, 'hinweis': 'neu'}})[1]['kennung'], k)
+        self.assertEqual((p()[0], p(**{'x.json': 1})[0], stand()['kennung']), (400, 400, k))
+        # Vor 0.14.0 eingespielt: noch keine Kennung, erst wenn alle Dateien einmal neu da sind
+        with db: db.execute("DELETE FROM ablage WHERE name='kennungen'")
+        self.assertEqual((stand()['kennung'], p(**{'leitungen.json': WEGE})[1]['kennung'], p(**alle)[1]), ('', '', {'kennung': k, 'jetzt': ''}))
+        with db: db.execute("UPDATE ablage SET name='chat' WHERE name='chat_weg'")
+        self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
 
     def test_bearbeiten(self):
         a = lambda t, i, **k: self.ruf('POST', 'aendern', {'tabelle': t, 'id': i, **k})

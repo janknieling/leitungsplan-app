@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, auffuellen, kennung, pruefsumme
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -60,6 +60,7 @@ def einrichten():
         for t, (_, sp) in TABELLEN.items():
             db.execute(f'CREATE TABLE IF NOT EXISTS {t} ({", ".join(s + (" REAL" if s in ZAHLEN else " TEXT NOT NULL DEFAULT \'\'") + (" PRIMARY KEY" if i == 0 else "") for i, s in enumerate(sp))})')
         if 'einbau' not in [s[1] for s in db.execute('PRAGMA table_info(racks)')]: db.execute("ALTER TABLE racks ADD COLUMN einbau TEXT NOT NULL DEFAULT ''")  # 0.12.0
+        if 'duplex' not in [s[1] for s in db.execute('PRAGMA table_info(kabel)')]: db.execute("ALTER TABLE kabel ADD COLUMN duplex TEXT NOT NULL DEFAULT ''")  # 0.14.0
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
@@ -159,14 +160,14 @@ def bestand(db): return {t: {z[sp[0]]: z for z in liste(db, t)} for t, (_, sp) i
 def basis(db):
     """Stand, den App und Dateien zuletzt gemeinsam hatten"""
     r = db.execute("SELECT daten FROM ablage WHERE name='basis'").fetchone()
-    if r: return {t: {} for t in TABELLEN} | json.loads(r[0])
+    if r: return auffuellen(json.loads(r[0]))
     # Vor 0.7.0 eingespielt: aus dem Bestand und dem Änderungsprotokoll zurückrechnen
     B = bestand(db)
     for r in db.execute("SELECT tabelle, id, vorher FROM aenderungen WHERE nr > (SELECT COALESCE(MAX(nr), 0) FROM aenderungen WHERE tabelle='import') ORDER BY nr DESC").fetchall():
         if r['tabelle'] not in B: continue
         if r['vorher']: B[r['tabelle']][r['id']] = json.loads(r['vorher'])
         else: B[r['tabelle']].pop(r['id'], None)
-    return B
+    return auffuellen(B)
 
 
 def ersetzen(db, E, B, wege, grundriss):
@@ -179,6 +180,38 @@ def ersetzen(db, E, B, wege, grundriss):
     for n, d in (('grundriss', grundriss), ('basis', B)): db.execute('INSERT OR REPLACE INTO ablage VALUES (?,?)', (n, json.dumps(d, ensure_ascii=False)))
 
 
+def merke(db, **inhalte):
+    """Prüfsummen der eingespielten Dateien. Änderungen in der App lassen sie unberührt."""
+    r = db.execute("SELECT daten FROM ablage WHERE name='kennungen'").fetchone()
+    K = json.loads(r[0]) if r else {}
+    for n, i in inhalte.items(): K[NAMEN[n]] = {'summe': pruefsumme(i), 'zeit': jetzt()}
+    db.execute("INSERT OR REPLACE INTO ablage VALUES ('kennungen',?)", (json.dumps(K),))
+
+
+NAMEN = {'daten': 'daten.json', 'grundriss': 'grundriss.json', 'html': 'haus-im-zeitverlauf.html', 'leitungen': 'leitungen.json', 'wissen': 'wissen.json'}
+
+
+def datenstand(db, neu=None):
+    """Kennung des eingespielten Datenstands, mit neu so, wie sie nach dem Einspielen dieser Dateien wäre.
+    Leer, solange eine Datei noch aus einer Version vor 0.14.0 stammt."""
+    ablage = {r[0]: r[1] for r in db.execute("SELECT name, CASE name WHEN 'kennungen' THEN daten END FROM ablage")}
+    K = json.loads(ablage.get('kennungen') or '{}') | {n: {'summe': pruefsumme(i), 'zeit': ''} for n, i in (neu or {}).items()}
+    da = {'daten.json': 'grundriss' in ablage, 'grundriss.json': 'grundriss' in ablage, 'haus-im-zeitverlauf.html': MODELL.exists(), 'leitungen.json': 'raum_stand' in ablage, 'wissen.json': 'chat' in ablage}
+    dateien = [{'name': n, 'kennung': K[n]['summe'][:4].upper() if n in K else '', 'zeit': K[n]['zeit'] if n in K else ''} for n in DATEIEN if da[n] or n in (neu or {})]
+    voll = dateien and all(d['kennung'] for d in dateien)
+    return {'kennung': kennung({d['name']: K[d['name']]['summe'] for d in dateien}) if voll else '', 'zeit': max((d['zeit'] for d in dateien), default=''), 'dateien': dateien}
+
+
+def kennung_pruefen(b):
+    """Kennung nach dem Einspielen der ausgewählten Dateien. Ändert nichts."""
+    d = b.get('dateien')
+    if not isinstance(d, dict) or not d or not set(d) <= set(DATEIEN): raise Fehler('Unbekannte Datei')
+    with schloss:
+        db = verbinde()
+        try: return {'kennung': datenstand(db, d)['kennung'], 'jetzt': datenstand(db)['kennung']}
+        finally: db.close()
+
+
 def einspielen(db, b, wer):
     """Erster Import aus daten.json und grundriss.json. Vorhandenes nur mit ersetzen, vorher Kopie."""
     D, wege = lies_dateien(b)
@@ -186,7 +219,7 @@ def einspielen(db, b, wer):
     if db.execute('SELECT 1 FROM orte').fetchone():
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
-    ersetzen(db, D, D, wege, b['grundriss'])
+    ersetzen(db, D, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
     protokoll(db, wer, 'import', '', None, {t: len(D[t]) for t in TABELLEN})
     return {'ok': 1}
 
@@ -202,7 +235,7 @@ def abgleichen(db, b, wer):
     E, r = zusammen(B, A, D, loesung, letzte)
     if not b.get('fertig') or r['widersprueche']: return {**r, 'fertig': False}
     kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
-    ersetzen(db, E, D, wege, b['grundriss'])
+    ersetzen(db, E, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
     db.executemany('INSERT OR REPLACE INTO nummern VALUES (?,?)', letzte.items())
     for alt, neu in r['umnummeriert'].items(): db.execute('UPDATE notizen SET id=? WHERE id=?', (neu, alt))
     protokoll(db, wer, 'import', '', None, {'abgleich': {**r, 'loesung': loesung}})
@@ -211,6 +244,49 @@ def abgleichen(db, b, wer):
 
 FELDER_KABEL = 'bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm status etikett etikett_am offen gewerk'.split()
 FELDER_ROHR = 'bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am offen'.split()
+
+
+def haelfte(db, i):
+    """Die andere Hälfte eines Duplexkabels oder ''. Eingetragen ist sie nur bei der zweiten, der größeren Nummer."""
+    w = hole(db, 'kabel', i)
+    if not w: return ''
+    r = db.execute("SELECT id FROM kabel WHERE status!='entfernt' AND (id=? OR duplex=?)", (w['duplex'], i)).fetchone()
+    return r[0] if r else ''
+
+
+def duplex_setzen(db, i, j, wer):
+    """Zwei vorhandene Netzwerkkabel zum Duplexkabel verbinden, j leer trennt sie"""
+    alt = haelfte(db, i)
+    if j == alt: return
+    if j:
+        W = hole(db, 'kabel', j)
+        if j == i or not W or W['status'] == 'entfernt' or W['gewerk'] != 'netzwerk' or hole(db, 'kabel', i)['gewerk'] != 'netzwerk': raise Fehler(f'Duplex: {j} ist kein anderes Netzwerkkabel')
+        if haelfte(db, j): raise Fehler(f'{j} gehört schon zu {haelfte(db, j)}', 409)
+    for x in (i, alt):
+        if x and hole(db, 'kabel', x)['duplex']: lege(db, 'kabel', {'id': x, 'duplex': ''}, wer)
+    if j:
+        a, z = sorted((i, j), key=lambda x: int(x[1:]))
+        lege(db, 'kabel', {'id': z, 'duplex': a}, wer)
+
+
+def duplex_neu(db, b, wer):
+    """Zwei verschweißte Netzwerkkabel in einem Schritt: zwei Nummern, zwei Ports nebeneinander, auf Wunsch gleich die Doppeldose"""
+    if b.get('gewerk') != 'netzwerk': raise Fehler('Duplexkabel gibt es nur beim Netzwerk')
+    if not text(b.get('bezeichnung')): raise Fehler('Die Bezeichnung fehlt')
+    def paar(e):
+        if not PORTID.fullmatch(e.upper()): return e, e
+        e = port_pruefen(db, e); g, _, p = e.rpartition(':')
+        if not p.isdigit(): raise Fehler(f'{e}: Ein Duplexkabel braucht zwei nummerierte Ports nebeneinander')
+        return e, port_pruefen(db, f'{g}:{int(p) + 1}')
+    von, nach, dose = paar(text(b.get('von'))), text(b.get('nach')), b.get('dose')
+    if dose:
+        if not isinstance(dose, dict) or not text(dose.get('raum')): raise Fehler('Für die Doppeldose fehlt der Raum')
+        nach = netzgeraet(db, {'art': 'Dose', 'ports': '2', 'raum': dose['raum'], 'geschoss': dose.get('geschoss', ''), 'status': 'geplant' if b.get('status') == 'geplant' else 'Bestand'}, wer)['id'] + ':1'
+    nach = paar(nach)
+    bereit = all(x not in ('', '?') for x in (von[0], nach[0])) and len(text(b['bezeichnung'])) <= 22
+    ids = [leitung(db, {**{k: v for k, v in b.items() if k not in ('id', 'duplex')}, 'von': v or '?', 'nach': n or '?', 'etikett': 'bereit' if bereit else 'klären'}, wer)['id'] for v, n in zip(von, nach)]
+    lege(db, 'kabel', {'id': ids[1], 'duplex': ids[0]}, wer)
+    return {'id': ids[0], 'duplex': ids[1], 'dose': nach[0].rpartition(':')[0] if dose else ''}
 
 
 def leitung(db, b, wer):
@@ -227,6 +303,10 @@ def leitung(db, b, wer):
     neu['id'] = i or naechste(db, ROHR.get(g, 'W'))
     if not alt: neu.update(beleg='J', gewerk=g)
     lege(db, t, neu, wer)
+    if t == 'kabel' and alt:
+        if 'duplex' in b: duplex_setzen(db, i, text(b['duplex'], 12).upper(), wer)
+        # Beide Hälften sind ein Stück: Typ, Länge und Stand gelten für beide
+        if j := haelfte(db, i): lege(db, 'kabel', {'id': j, **{s: neu[s] for s in ('typ', 'laenge_m', 'aussen_mm', 'status') if s in neu}}, wer)
     return {'id': neu['id']}
 
 
@@ -274,7 +354,8 @@ def entfernen(db, b, wer):
     t = 'kabel' if hole(db, 'kabel', i) else 'rohre'; alt = hole(db, t, i)
     if not alt: raise Fehler(f'{i} gibt es nicht', 404)
     if t == 'kabel' and alt['stromkreis'] and (hole(db, 'kreise', alt['stromkreis']) or {}).get('kabel') == i: raise Fehler(f"{i} hängt am Stromkreis {alt['stromkreis']}")
-    lege(db, t, {'id': i, 'status': 'entfernt'}, wer)
+    for x in (i, haelfte(db, i) if t == 'kabel' else ''):
+        if x: lege(db, t, {'id': x, 'status': 'entfernt'}, wer)
     return {'id': i}
 
 
@@ -531,6 +612,7 @@ def modell(db, b, wer):
     if html is not None:
         MODELL.parent.mkdir(exist_ok=True)
         neu = MODELL.with_suffix('.neu'); neu.write_text(html, encoding='utf-8'); neu.replace(MODELL)
+    merke(db, **({'html': html} if html is not None else {}), **({'leitungen': L} if L is not None else {}))
     protokoll(db, wer, 'modell', '', None, {'html': html is not None, 'leitungen': len(L['objekte']) if L is not None else None})
     return {'ok': 1}
 
@@ -595,6 +677,7 @@ def wissen(db, b, wer):
     """wissen.json für den Chat einspielen, ersetzt das vorige Wissen"""
     try: r = chat.einspielen(db, b.get('wissen'))
     except chat.ChatFehler as e: raise Fehler(str(e))
+    merke(db, wissen=b['wissen'])
     protokoll(db, wer, 'wissen', '', None, r)
     return {'ok': 1, **r}
 
@@ -701,7 +784,7 @@ def exportlauf(warte=60):
 
 
 # ---------------------------------------------------------------- Webserver
-AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'netz': netz, 'leitung': leitung, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
+AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'netz': netz, 'leitung': leitung, 'duplex': duplex_neu, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
 TYP = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2'}
 
 
@@ -733,7 +816,7 @@ class Seite(BaseHTTPRequestHandler):
             if p == '/api/daten':
                 with schloss:
                     db = verbinde()
-                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db)}
+                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db), 'datenstand': datenstand(db)}
                     finally: db.close()
                 return self.sende(200, {**d, 'export': status, 'modell': MODELL.exists()})
             if p == '/api/leitungen.json':
@@ -773,7 +856,7 @@ class Seite(BaseHTTPRequestHandler):
         a = self.path.split('?')[0].lstrip('/').removeprefix('api/')
         try:
             n = int(self.headers.get('Content-Length') or 0)
-            if a not in AKTIONEN and a != 'chat' or n > MAX_BYTES or n <= 0:
+            if a not in AKTIONEN and a not in ('chat', 'kennung') or n > MAX_BYTES or n <= 0:
                 self.close_connection = True; raise Fehler('Unbekannte oder zu große Anfrage')
             roh = self.rfile.read(n)
             # Formulare fremder Seiten können kein JSON schicken
@@ -782,6 +865,7 @@ class Seite(BaseHTTPRequestHandler):
             except ValueError: raise Fehler('Kein gültiges JSON')
             if not isinstance(b, dict): raise Fehler('Kein gültiges JSON')
             if a == 'chat': return self.sende(200, fragen(b))
+            if a == 'kennung': return self.sende(200, kennung_pruefen(b))
             wer = text(self.headers.get('X-Remote-User-Name') or self.headers.get('X-Remote-User-Id') or 'unbekannt', 80)
             with schloss:
                 db = verbinde()

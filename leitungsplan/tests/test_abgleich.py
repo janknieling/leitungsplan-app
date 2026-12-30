@@ -23,6 +23,20 @@ class Test(unittest.TestCase):
     def setUp(self): self.B, self.A, self.D = stand(), stand(), stand()
     def z(self, l=None, n=None): return zusammen(self.B, self.A, self.D, l, n)
 
+    def test_duplex_nummern(self):
+        """Beide Hälften doppelt vergeben: Die neue Nummer der ersten steht auch bei der zweiten"""
+        for S, name in ((self.A, 'App'), (self.D, 'Datei')):
+            S['kabel']['W003'] = leer('kabel', 'W003', bezeichnung=name + ' 1'); S['kabel']['W004'] = leer('kabel', 'W004', bezeichnung=name + ' 2', duplex='W003')
+        E, r = self.z({'kabel:W003': 'neu', 'kabel:W004': 'neu'})
+        self.assertEqual((r['widersprueche'], r['umnummeriert']), ([], {'W003': 'W005', 'W004': 'W006'}))
+        self.assertEqual([(E['kabel'][i]['bezeichnung'], E['kabel'][i]['duplex']) for i in ('W003', 'W004', 'W005', 'W006')], [('Datei 1', ''), ('Datei 2', 'W003'), ('App 1', ''), ('App 2', 'W005')])
+
+    def test_alte_basis(self):
+        """Der gemeinsame Stand aus einer älteren Version kennt duplex noch nicht. Das ist keine Änderung."""
+        for z in self.B['kabel'].values(): del z['duplex']
+        del self.D['kabel']['W002']
+        E, r = self.z(); self.assertEqual((r['widersprueche'], 'W002' in E['kabel']), ([], False))
+
     def pruefe(self, E):
         an = {z['kabel']: i for i, z in E['kreise'].items() if z['kabel']}
         self.assertEqual(len(an), sum(bool(z['kabel']) for z in E['kreise'].values()))

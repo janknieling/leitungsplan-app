@@ -7,15 +7,18 @@ geändert, gilt diese Änderung. Haben beide es verschieden geändert, ist es ei
 Die App ruft zusammen() auf. Für die Gegenrichtung, Export der App in die CSV-Dateien:
     python3 abgleich.py <export.zip oder Ordner des Exports> <Ordner der CSV-Dateien> [--schreiben]
 Bei Widersprüchen bleibt dann der Stand im Repo, entschieden wird in der App.
+
+Kennung eines Datenstands zum Vergleich mit der Anzeige in der App:
+    python3 abgleich.py --kennung <ZIP oder Ordner mit den Dateien zum Einspielen>
 """
-import csv, io, json, pathlib, re, sys, zipfile
+import csv, hashlib, io, json, pathlib, re, sys, zipfile
 
 # Spalten in der Reihenfolge der CSV-Dateien. Erste Spalte ist der Schlüssel.
 TABELLEN = {
     'orte': ('orte', 'kuerzel name art bemerkung'),
     'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen'),
     'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen'),
-    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk'),
+    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex'),
     'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
     'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
@@ -28,11 +31,16 @@ FREIWILLIG = {'racks', 'netzgeraete', 'ports'}
 ZAHLEN = {'x', 'y', 'x_schema', 'y_schema'}
 
 
+def auffuellen(S):
+    """Zeilen aus älteren Versionen kennen neue Spalten noch nicht"""
+    return {t: {i: {s: z.get(s, None if s in ZAHLEN else '') for s in sp} for i, z in S.get(t, {}).items()} for t, (_, sp) in TABELLEN.items()}
+
+
 def zusammen(B, A, D, loesung=None, letzte=None):
     """B gemeinsamer Stand, A App, D Dateien, je {tabelle: {id: zeile}}. loesung: {schluessel: 'app' | 'datei' | 'neu' | 'offen'}.
     letzte: höchste je vergebene Nummer je Kürzel, wird fortgeschrieben. Gibt (Ergebnis, Bericht) zurück."""
     loesung, letzte = loesung or {}, letzte if letzte is not None else {}
-    B = {t: B.get(t, {}) for t in TABELLEN}  # ältere Stände kennen noch nicht alle Tabellen
+    B = auffuellen(B)
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
     A0 = {t: dict(A[t]) for t in TABELLEN}
     offen, neu = [], {}
@@ -63,6 +71,8 @@ def zusammen(B, A, D, loesung=None, letzte=None):
                         if z['id'] not in D[x] and z['id'] not in B[x]:
                             for s in ('von', 'nach'):
                                 if z[s] == i: z[s] = j
+                for z in A['kabel'].values():
+                    if t == 'kabel' and z['duplex'] == i and z['id'] not in B['kabel']: z['duplex'] = j
                 for z in A['kreise'].values():
                     if z['kabel'] == i: z['kabel'] = j
             else:  # noch nicht entschieden: Kabel der App weglassen, samt Verweis darauf
@@ -114,6 +124,36 @@ def zusammen(B, A, D, loesung=None, letzte=None):
     return E, {'aus_datei': anders(A0), 'aus_app': anders(D), 'widersprueche': offen, 'umnummeriert': neu}
 
 
+# ---------------------------------------------------------------- Kennung
+DATEIEN = ('daten.json', 'grundriss.json', 'haus-im-zeitverlauf.html', 'leitungen.json', 'wissen.json')
+
+
+def pruefsumme(inhalt):
+    """SHA-256 über den Inhalt. Bei JSON zählen nur die Werte, nicht Leerzeichen, Reihenfolge der Felder oder 1.0 statt 1."""
+    def glatt(x):
+        if isinstance(x, dict): return {k: glatt(v) for k, v in x.items()}
+        if isinstance(x, list): return [glatt(v) for v in x]
+        return int(x) if isinstance(x, float) and x.is_integer() else x
+    s = inhalt if isinstance(inhalt, str) else json.dumps(glatt(inhalt), ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()
+
+
+def kennung(summen):
+    """{Dateiname: Prüfsumme} -> kurze Kennung für den ganzen Datenstand, z. B. 7F3A-91C2"""
+    k = hashlib.sha256('\n'.join(f'{n} {s}' for n, s in sorted(summen.items())).encode()).hexdigest()[:8].upper()
+    return f'{k[:4]}-{k[4:]}'
+
+
+def kennung_von(quelle):
+    quelle = pathlib.Path(quelle)
+    if quelle.is_file():
+        with zipfile.ZipFile(quelle) as z: roh = {n.split('/')[-1]: z.read(n) for n in z.namelist() if n.split('/')[-1] in DATEIEN and not n.startswith('__MACOSX/')}
+    else: roh = {n: (quelle / n).read_bytes() for n in DATEIEN if (quelle / n).is_file()}
+    if not roh: sys.exit('Keine passende Datei gefunden')
+    texte = {n: b.decode('utf-8-sig') for n, b in roh.items()}
+    return kennung({n: pruefsumme(t if n.endswith('.html') else json.loads(t)) for n, t in texte.items()})
+
+
 # ---------------------------------------------------------------- CSV
 def csv_text(t, zeilen):
     zahl = lambda v: '' if v is None else f'{v:g}'.replace('.', ',')
@@ -154,6 +194,7 @@ def haupt(quelle, ziel, schreiben):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--kennung': print(kennung_von(sys.argv[2])); sys.exit()
     a = [x for x in sys.argv[1:] if x != '--schreiben']
     if len(a) != 2: sys.exit(__doc__)
     sys.exit(haupt(*a, '--schreiben' in sys.argv))
