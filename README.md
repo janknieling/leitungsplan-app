@@ -9,7 +9,7 @@ App (früher Add-on) für Home Assistant: Kabel, Rohre, Stromkreise und Erdung e
 1. In Home Assistant den App-Store öffnen, oben rechts im Menü „Repositories“ wählen und diese Adresse eintragen:
    `https://github.com/janknieling/leitungsplan-app`
 2. „Leitungsplan“ installieren, starten und „In der Seitenleiste anzeigen“ einschalten. Für Updates ohne eigenes Zutun auch „Automatisch aktualisieren“.
-3. Beim ersten Öffnen `daten.json` und `grundriss.json` einspielen. Zum Ausprobieren liegt ein erfundenes Haus in [`beispiel/`](beispiel/).
+3. Beim ersten Öffnen `daten.json` und `grundriss.json` einspielen, einzeln oder zusammen in einem ZIP. Zum Ausprobieren liegt ein erfundenes Haus in [`beispiel/`](beispiel/).
 
 Bedienung, Dateiformate und Optionen: [Dokumentation](leitungsplan/DOCS.md). Was sich geändert hat: [Änderungen](leitungsplan/CHANGELOG.md).
 
