@@ -5,6 +5,9 @@
 - Ganz unten auf der Seite steht eine kurze Kennung des eingespielten Datenstands, zum Beispiel `7F3A-91C2`. Sie gilt für alle Dateien samt Zeitverlauf. Eigene Änderungen in der App ändern sie nicht, sie stehen daneben.
 - Beim Vergleichen vor dem Abgleich siehst du die neue und die bisherige Kennung, auch ob der Stand schon eingespielt ist.
 - `python3 abgleich.py --kennung <ZIP>` berechnet dieselbe Kennung aus den Dateien.
+- Duplexkabel: Unter „Neu anlegen“ legst du zwei verschweißte Kupferkabel in einem Schritt an. Jedes bekommt eine eigene Nummer und den nächsten Port, auf Wunsch kommt die Doppeldose gleich dazu. Im Plan erscheinen sie als eine Leitung mit gemeinsamem Schild, Typ, Länge und Stand gelten für beide. Vorhandene Kabel lassen sich beim Bearbeiten verbinden.
+- Netzwerkkabel: Auswahl zwischen Kupfer und Glasfaser, danach der Typ. Bei Glasfaser Singlemode oder Multimode, die Faserklasse und die Zahl der Fasern oder Faserpaare.
+- `kabel.csv` hat am Ende die neue Spalte `duplex`. Dateien ohne diese Spalte gehen weiter.
 - Die Zeile „Dateien: geschrieben am“ heißt jetzt „Export nach share/leitungsplan“, denn sie meint den Export und nicht die eingespielten Daten.
 
 ## 0.13.1

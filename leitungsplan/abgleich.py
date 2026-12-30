@@ -18,7 +18,7 @@ TABELLEN = {
     'orte': ('orte', 'kuerzel name art bemerkung'),
     'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen'),
     'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen'),
-    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk'),
+    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex'),
     'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
     'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
@@ -31,11 +31,16 @@ FREIWILLIG = {'racks', 'netzgeraete', 'ports'}
 ZAHLEN = {'x', 'y', 'x_schema', 'y_schema'}
 
 
+def auffuellen(S):
+    """Zeilen aus älteren Versionen kennen neue Spalten noch nicht"""
+    return {t: {i: {s: z.get(s, None if s in ZAHLEN else '') for s in sp} for i, z in S.get(t, {}).items()} for t, (_, sp) in TABELLEN.items()}
+
+
 def zusammen(B, A, D, loesung=None, letzte=None):
     """B gemeinsamer Stand, A App, D Dateien, je {tabelle: {id: zeile}}. loesung: {schluessel: 'app' | 'datei' | 'neu' | 'offen'}.
     letzte: höchste je vergebene Nummer je Kürzel, wird fortgeschrieben. Gibt (Ergebnis, Bericht) zurück."""
     loesung, letzte = loesung or {}, letzte if letzte is not None else {}
-    B = {t: B.get(t, {}) for t in TABELLEN}  # ältere Stände kennen noch nicht alle Tabellen
+    B = auffuellen(B)
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
     A0 = {t: dict(A[t]) for t in TABELLEN}
     offen, neu = [], {}
@@ -66,6 +71,8 @@ def zusammen(B, A, D, loesung=None, letzte=None):
                         if z['id'] not in D[x] and z['id'] not in B[x]:
                             for s in ('von', 'nach'):
                                 if z[s] == i: z[s] = j
+                for z in A['kabel'].values():
+                    if t == 'kabel' and z['duplex'] == i and z['id'] not in B['kabel']: z['duplex'] = j
                 for z in A['kreise'].values():
                     if z['kabel'] == i: z['kabel'] = j
             else:  # noch nicht entschieden: Kabel der App weglassen, samt Verweis darauf

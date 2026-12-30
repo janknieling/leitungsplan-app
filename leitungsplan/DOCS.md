@@ -19,6 +19,9 @@ Der Reiter „Netzwerk“ zeigt jedes Rack von vorn. Geräte sitzen auf ihren H�
 Fachböden, Bürstenleisten, Kabelführungen, Steckdosenleisten und Blenden brauchen keine ID. Sie stehen am Rack unter „Zubehör“, jeweils mit ihrer Höheneinheit davor: `3 Fachboden, 11 Bürstenleiste, 5-6 Blende`. Kleine Geräte wie NAS oder Raspberry Pi dürfen sich eine Höheneinheit teilen und stehen dann nebeneinander, auch auf einem Fachboden.
 
 - **Festes Kabel:** liegt in der Wand und hat eine `W`-Nummer. Seine beiden Enden stehen im Kabel selbst unter „Von“ und „Nach“. Am Port trägst du die Nummer ein oder `neu`, dann vergibt die App die nächste.
+- **Duplexkabel:** zwei verschweißte Kabel. Jedes hat seine eigene Nummer, seinen Port und seine Etiketten. In der Spalte `duplex` der zweiten Hälfte steht die Nummer der ersten. Der Weg steht nur bei der ersten, die zweite übernimmt ihn. „Entfernen“ gilt für beide.
+- **Doppeldose:** eine Dose mit zwei Ports, `ND001:1` links und `ND001:2` rechts. Die kleinere Kabelnummer kommt auf die linke Buchse.
+- **Glasfaser:** `typ` ist die Faserklasse, zum Beispiel `OS2` oder `OM4`, sonst `Singlemode` oder `Multimode`. In `adern` steht die Zahl der Fasern.
 - **Patchkabel:** verbindet zwei Ports direkt und hat keine Nummer. Ein Eintrag an einem Ende reicht. Ist der Port am Gerät unbekannt, genügt die Geräte-ID.
 - **Weg:** wechselt an Patchfeldern und Dosen zwischen festem Kabel und Patchkabel und endet an einem aktiven Gerät.
 - **Etiketten:** Jedes Kabelende bekommt eines, der Code enthält nur die Kabelnummer. „Etikett scannen“ in der App öffnet damit Kabel und Netzwerkweg. Auch Ports und Geräte haben eines. Die Kamera-App des Telefons zeigt nur die Nummer an.

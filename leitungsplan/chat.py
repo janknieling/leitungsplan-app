@@ -147,6 +147,10 @@ class Haus:
         for r in self.alle('SELECT * FROM kabel'):
             L[r['id']] = {**{k: r[k] for k in ('gewerk', 'bezeichnung', 'von', 'nach', 'status', 'offen', 'stromkreis')}, 'text': [],
                           'ausfuehrung': gut(r['typ'], r['adern'] and r['adern'] + ' Adern', r['querschnitt_mm2'] and r['querschnitt_mm2'] + ' mm²')}
+            if 'duplex' in r.keys() and r['duplex']: L[r['id']]['text'].append(f"Duplexkabel, verschweißt mit {r['duplex']}, gleicher Weg wie {r['duplex']}.")
+        for i, w in list(L.items()):
+            for t in w['text']:
+                if (m := re.match(r'Duplexkabel, verschweißt mit (W\d+), gleicher', t)) and m[1] in L: L[m[1]]['text'].append(f'Duplexkabel, verschweißt mit {i}, das im selben Weg liegt.')
         for r in self.alle('SELECT * FROM rohre'):
             L[r['id']] = {**{k: r[k] for k in ('gewerk', 'bezeichnung', 'von', 'nach', 'status', 'offen')}, 'text': [], 'ausfuehrung': gut(r['material'], r['dn'] and 'DN ' + r['dn'])}
         ebenen = {e['id']: e['name'] for e in self.raum.get('ebenen', [])}
