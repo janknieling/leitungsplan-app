@@ -47,10 +47,10 @@ class Test(unittest.TestCase):
         self.assertGreater(int(a[1:]), 5)
         self.assertEqual(self.ruf('POST', 'entfernen', {'id': b})[0], 200)
         self.assertEqual(int(l()[1]['id'][1:]), int(b[1:]) + 1)
-        self.assertEqual(l(gewerk='wasser')[1]['id'], 'TW002')
-        self.assertEqual(l(gewerk='abwasser')[1]['id'], 'AW001')
-        self.assertEqual(l(gewerk='heizung')[1]['id'], 'HZ001')
-        self.assertEqual(l(gewerk='lueftung', dn='200 × 50')[1]['id'], 'LU001')
+        self.assertRegex(l(gewerk='wasser')[1]['id'], r'^TW[1-9]')
+        self.assertRegex(l(gewerk='abwasser')[1]['id'], r'^AW[1-9]')
+        self.assertRegex(l(gewerk='heizung')[1]['id'], r'^HZ[1-9]')
+        self.assertRegex(l(gewerk='lueftung', dn='200 × 50')[1]['id'], r'^LU[1-9]')
         self.assertEqual(l(gewerk='gas')[0], 400)
         self.assertEqual(l(bezeichnung=' ')[0], 400)
         self.assertEqual(l(id='W999')[0], 404)
@@ -109,8 +109,7 @@ class Test(unittest.TestCase):
         self.assertEqual((int(j[1:]) - int(i[1:]), d('netzgeraete')[do]['ports'], d('netzgeraete')[do]['raum']), (1, '2', 'Büro'))
         # Belegt, letzter Port, benannter Port, fehlender Raum: nichts bleibt halb angelegt
         vor = (len(d('kabel')), len(d('netzgeraete')))
-        for k in (dict(von=x + ':2'), dict(von=x + ':6'), dict(von=x + ':SFP1'), dict(von=x + ':3', nach=do + ':2'), dict(von=x + ':3', dose={}), dict(von=x + ':3', dose={'raum': ' '}), dict(von=x + ':1', dose={'raum': 'Bad'}), dict(gewerk='strom'), dict(bezeichnung='')):
-            if k.get('dose') == {}: continue
+        for k in (dict(von=x + ':2'), dict(von=x + ':6'), dict(von=x + ':SFP1'), dict(von=x + ':3', nach=do + ':2'), dict(von=x + ':3', dose={'raum': ' '}), dict(von=x + ':1', dose={'raum': 'Bad'}), dict(gewerk='strom'), dict(bezeichnung='')):
             self.assertIn(r('duplex', **k)[0], (400, 404, 409), k)
         self.assertEqual((len(d('kabel')), len(d('netzgeraete'))), vor)
         # Typ, Länge und Stand gelten für beide Hälften, Enden und Bezeichnung nicht
@@ -251,6 +250,32 @@ class Test(unittest.TestCase):
         self.assertTrue(r['fertig']); self.assertEqual((d['eigene'], d['notizen'][n]['text'], d['geraete'][0]['daten']), (['HV-F1', n], 'meine', 'B10'))
         self.assertNotEqual(self.ruf('POST', 'leitung', {'gewerk': 'strom', 'bezeichnung': 'x', 'status': 'geplant'})[1]['id'], n)
         self.ruf('POST', 'notiz', {'id': n, 'text': ''}); self.ruf('POST', 'import', {**e, 'ersetzen': True})
+
+    def test_umstellung(self):
+        """Dateien mit neuen Nummern: Alles zieht um, nichts steht doppelt da"""
+        e = {'daten': DATEN, 'grundriss': GRUND}; self.ruf('POST', 'import', {**e, 'ersetzen': True}); self.ruf('POST', 'modell', {'leitungen': WEGE | {'objekte': [o('leitung', kabel='W005')]}})
+        w = self.ruf('POST', 'leitung', {'gewerk': 'netzwerk', 'bezeichnung': 'aus der App', 'typ': 'CAT7'})[1]['id']; self.assertEqual(w[0], 'W')
+        self.ruf('POST', 'notiz', {'id': 'W005', 'text': 'meine'}); self.ruf('POST', 'leitung', {'id': 'W005', 'gewerk': 'strom', 'bezeichnung': 'Licht Flur'})
+        neu = json.loads(json.dumps(DATEN).replace('TW001', 'TW2B7').replace('W005', 'ST5AK').replace('W001', 'ST3T4', 1))
+        neu['kabel'] = [z | {'id': i, 'alt': a} for z, i, a in zip(DATEN['kabel'], ('ST3T4', 'ST5AK'), ('W001', 'W005'))]; neu['rohre'] = [DATEN['rohre'][0] | {'id': 'TW2B7', 'alt': 'TW001'}]
+        r = self.ruf('POST', 'abgleich', {**e, 'daten': neu, 'fertig': 1})[1]
+        self.assertEqual((r['fertig'], r['umbenannt'], r['aus_app']), (True, {'W001': 'ST3T4', 'W005': 'ST5AK', 'TW001': 'TW2B7'}, ['ST5AK', w])); self.assertEqual(r['aus_datei'], [])
+        d = self.ruf('GET', 'daten')[1]; K = {z['id']: z for z in d['kabel']}
+        self.assertEqual((sorted(K), K['ST5AK']['bezeichnung'], K['ST5AK']['stromkreis'], K['ST5AK']['alt'], [z['id'] for z in d['rohre']]), (sorted(['ST3T4', 'ST5AK', w]), 'Licht Flur', 'HV-03', 'W005', ['TW2B7']))
+        self.assertEqual((list(d['notizen']), d['im_modell'], d['eigene'], {z['id']: z['kabel'] for z in d['kreise']}['HV-03']), (['ST5AK'], ['ST5AK'], ['ST5AK', w], 'ST5AK'))
+        self.assertEqual(self.ruf('POST', 'abgleich', {**e, 'daten': neu, 'fertig': 1})[1]['umbenannt'], {})  # zweites Mal: nichts mehr zu tun
+        # Jetzt hat jede Art ihr Präfix, das Material bestimmt es
+        l = lambda g, t='', **k: self.ruf('POST', 'leitung', {'gewerk': g, 'bezeichnung': 'x', 'typ': t, **k})
+        ids = [l(*x)[1]['id'] for x in (('strom',), ('netzwerk', 'CAT7'), ('netzwerk', 'OS2'), ('netzwerk', 'Glasfaser'), ('erdung',), ('wasser',))]
+        self.assertEqual([abgleich.kuerzel_von(i) for i in ids], ['ST', 'NC', 'NF', 'NF', 'EL', 'TW'])
+        self.assertEqual((l('netzwerk', 'CAT6A', id=ids[1])[0], l('netzwerk', 'OM4', id=ids[1])[0], l('netzwerk', 'OM4', id=w)[0]), (200, 400, 200))
+        self.assertEqual(self.ruf('POST', 'netz', {'tabelle': 'racks', 'id': 'NC5A1', 'neu': 1, 'name': 'x', 'geschoss': 'KG'})[0], 400)
+        db = server.verbinde(); self.assertTrue({'W001', w, *ids} <= server.vergeben(db)); db.close()
+        x = self.ruf('POST', 'duplex', {'gewerk': 'netzwerk', 'bezeichnung': 'Paar', 'typ': 'CAT7'})[1]
+        self.assertEqual({z['id']: z['duplex'] for z in self.ruf('GET', 'daten')[1]['kabel'] if z['id'] in x.values()}, {x['id']: '', x['duplex']: x['id']})
+        # Export mit neuen Nummern in Dateien, die noch die alten haben, und umgekehrt
+        self.assertIn(';W005\n', server.exportdateien()['daten/kabel.csv'])
+        self.ruf('POST', 'notiz', {'id': 'ST5AK', 'text': ''}); self.ruf('POST', 'modell', {'leitungen': WEGE}); self.ruf('POST', 'import', {**e, 'ersetzen': True})
 
     def test_gleichzeitig(self):
         ids = []; f = lambda: ids.append(self.ruf('POST', 'leitung', {'gewerk': 'erdung', 'bezeichnung': 'x'})[1]['id'])

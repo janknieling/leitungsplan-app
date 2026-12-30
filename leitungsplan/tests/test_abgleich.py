@@ -1,6 +1,6 @@
 import copy, pathlib, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from abgleich import TABELLEN, csv_lesen, csv_text, haupt, zusammen
+from abgleich import TABELLEN, csv_lesen, ZEICHEN, csv_text, haupt, kuerzel_von, neue_nummer, zusammen
 import json
 
 leer = lambda t, i, **k: {**{s: None if s in ('x', 'y', 'x_schema', 'y_schema') else '' for s in TABELLEN[t][1]}, TABELLEN[t][1][0]: i, **k}
@@ -21,7 +21,7 @@ def stand():
 
 class Test(unittest.TestCase):
     def setUp(self): self.B, self.A, self.D = stand(), stand(), stand()
-    def z(self, l=None, n=None): return zusammen(self.B, self.A, self.D, l, n)
+    def z(self, l=None, n=()): return zusammen(self.B, self.A, self.D, l, n)
 
     def test_duplex_nummern(self):
         """Beide Hälften doppelt vergeben: Die neue Nummer der ersten steht auch bei der zweiten"""
@@ -30,6 +30,17 @@ class Test(unittest.TestCase):
         E, r = self.z({'kabel:W003': 'neu', 'kabel:W004': 'neu'})
         self.assertEqual((r['widersprueche'], r['umnummeriert']), ([], {'W003': 'W005', 'W004': 'W006'}))
         self.assertEqual([(E['kabel'][i]['bezeichnung'], E['kabel'][i]['duplex']) for i in ('W003', 'W004', 'W005', 'W006')], [('Datei 1', ''), ('Datei 2', 'W003'), ('App 1', ''), ('App 2', 'W005')])
+
+    def test_ziehen(self):
+        """Zufällig, erste Stelle 1 bis 9, mindestens ein Buchstabe, kein I und O, möglichst zwei Stellen Abstand, nie doppelt"""
+        v = {'NC3T4', 'ST1A1'}
+        for _ in range(60):
+            n = neue_nummer('NC', v); self.assertRegex(n, r'^NC[1-9](?=.*[A-Z])[0-9A-HJ-NP-Z]{2}$')
+            self.assertTrue(all(sum(x != y for x, y in zip(n, i)) > 1 for i in v if i[:2] == 'NC')); v.add(n)
+        alle = {f'NC{a}{b}{c}' for a in '123456789' for b in ZEICHEN for c in ZEICHEN if not (b + c).isdigit()}
+        self.assertEqual((len(alle), neue_nummer('NC', alle - {'NC7QZ'})), (9504, 'NC7QZ'))
+        with self.assertRaises(ValueError): neue_nummer('NC', alle)
+        self.assertEqual((neue_nummer('W', {'W009', 'W130', 'WBW'}), [kuerzel_von(x) for x in ('W012', 'TW001', 'NC3T4', 'NC0I1', 'HV', 'NS-X01')]), ('W131', ['W', 'TW', 'NC', None, None, None]))
 
     def test_alte_basis(self):
         """Der gemeinsame Stand aus einer älteren Version kennt duplex noch nicht. Das ist keine Änderung."""
@@ -77,8 +88,8 @@ class Test(unittest.TestCase):
         self.doppelt(); self.D['kabel']['W004'] = leer('kabel', 'W004')
         E, r = self.z(); self.assertEqual([w['art'] for w in r['widersprueche']], ['nummer']); self.pruefe(E)
         self.assertEqual((E['kreise']['HV-02']['kabel'], E['kreise']['HV-03']['kabel'], E['kabel']['W003']['bezeichnung']), ('', 'W003', 'Pumpe'))
-        n = {'W': 7}; E, r = self.z({'kabel:W003': 'neu'}, n); self.pruefe(E)
-        self.assertEqual((r['umnummeriert'], n['W'], r['widersprueche']), ({'W003': 'W008'}, 8, []))
+        E, r = self.z({'kabel:W003': 'neu'}, {'W007'}); self.pruefe(E)
+        self.assertEqual((r['umnummeriert'], r['widersprueche']), ({'W003': 'W008'}, []))
         self.assertEqual((E['kreise']['HV-02']['kabel'], E['kabel']['W008']['bezeichnung'], E['kabel']['W003']['bezeichnung']), ('W008', 'Garage', 'Pumpe'))
 
     def test_nummer_gleiche_leitung(self):

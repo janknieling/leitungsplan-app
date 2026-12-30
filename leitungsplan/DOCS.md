@@ -8,7 +8,26 @@ Der Zugriff geht nur über die Seitenleiste von Home Assistant, einen offenen Po
 
 ## Nummern
 
-Der Server vergibt sie: `W` Kabel und Erdungsleiter, `TW` Trinkwasser, `AW` Abwasser, `HZ` Heizung, `LU` Lüftung. Eine Nummer kommt nie zweimal vor. „Entfernen“ setzt eine Leitung nur auf den Stand `entfernt`. Leitungsarten, Farben und Filter stehen in `www/arten.json`.
+Die App vergibt sie, je Leitungsart mit eigenem Präfix:
+
+| Präfix | Leitung |
+|---|---|
+| `ST` | Strom, auch Steuerleitungen und PV |
+| `NC` | Netzwerk Kupfer |
+| `NF` | Netzwerk Glasfaser |
+| `EL` | Erdung |
+| `TW` | Trinkwasser |
+| `AW` | Abwasser |
+| `HZ` | Heizung |
+| `LU` | Lüftung |
+
+Danach folgen drei zufällig gezogene Stellen, zum Beispiel `NC3T4`: zuerst eine Ziffer von 1 bis 9, dann zwei Zeichen aus 0 bis 9 und A bis Z ohne I und O, mindestens ein Buchstabe. Die App zieht möglichst Nummern, die sich von jeder vorhandenen an zwei Stellen unterscheiden, damit ein Tippfehler nicht bei einem anderen Kabel landet. Die Suche nimmt auch Kleinbuchstaben und liest O als 0 und I als 1.
+
+Bis 0.14 hießen Kabel `W001` und Rohre `TW001`. Zum Umstellen steht in `kabel` und `rohre` die neue Nummer in `id` und die bisherige in der Spalte `alt`. Beim Einspielen benennt die App die Leitung dann überall um, samt Notizen, Stromkreis, Duplexpartner und Weg. Die Suche findet weiter beide Nummern. Solange die eingespielten Kabel alle noch `W` heißen, vergibt die App auch neue Kabel mit `W`.
+
+Kupfer lässt sich nachträglich nicht in Glasfaser ändern, weil das Präfix daran hängt. Leg das Kabel dann neu an.
+
+Eine Nummer kommt nie zweimal vor. „Entfernen“ setzt eine Leitung nur auf den Stand `entfernt`. Leitungsarten, Farben und Filter stehen in `www/arten.json`.
 
 Netzgeräte bekommen eine ID aus Rack und Kennbuchstabe: `NS-X01` Patchfeld, `NS-K01` Switch, Router oder Server, `NS-G01` USV. Dosen heißen `ND001`, Geräte außerhalb eines Racks `NK001`. Ein Port ist `<Gerät>:<Port>`, zum Beispiel `NS-X01:11` oder `NS-K01:SFP1`.
 
@@ -18,9 +37,9 @@ Der Reiter „Netzwerk“ zeigt jedes Rack von vorn. Geräte sitzen auf ihren H�
 
 Fachböden, Bürstenleisten, Kabelführungen, Steckdosenleisten und Blenden brauchen keine ID. Sie stehen am Rack unter „Zubehör“, jeweils mit ihrer Höheneinheit davor: `3 Fachboden, 11 Bürstenleiste, 5-6 Blende`. Kleine Geräte wie NAS oder Raspberry Pi dürfen sich eine Höheneinheit teilen und stehen dann nebeneinander, auch auf einem Fachboden.
 
-- **Festes Kabel:** liegt in der Wand und hat eine `W`-Nummer. Seine beiden Enden stehen im Kabel selbst unter „Von“ und „Nach“. Am Port trägst du die Nummer ein oder `neu`, dann vergibt die App die nächste.
-- **Duplexkabel:** zwei verschweißte Kabel. Jedes hat seine eigene Nummer, seinen Port und seine Etiketten. In der Spalte `duplex` der zweiten Hälfte steht die Nummer der ersten. Der Weg steht nur bei der ersten, die zweite übernimmt ihn. „Entfernen“ gilt für beide.
-- **Doppeldose:** eine Dose mit zwei Ports, `ND001:1` links und `ND001:2` rechts. Die kleinere Kabelnummer kommt auf die linke Buchse.
+- **Festes Kabel:** liegt in der Wand und hat eine Nummer mit `NC` oder `NF`. Seine beiden Enden stehen im Kabel selbst unter „Von“ und „Nach“. Am Port trägst du die Nummer ein oder `neu`, dann vergibt die App die nächste.
+- **Duplexkabel:** zwei verschweißte Kabel. Jedes hat seine eigene Nummer, seinen Port und seine Etiketten. In der Spalte `duplex` der zweiten Hälfte steht die Nummer der ersten. Der Weg steht nur bei der ersten, die zweite übernimmt ihn. Die beiden Nummern folgen nicht aufeinander, das Paar hält die Spalte `duplex` zusammen. „Entfernen“ gilt für beide.
+- **Doppeldose:** eine Dose mit zwei Ports, `ND001:1` links und `ND001:2` rechts. Die erste Hälfte eines Duplexkabels kommt auf die linke Buchse.
 - **Glasfaser:** `typ` ist die Faserklasse, zum Beispiel `OS2` oder `OM4`, sonst `Singlemode` oder `Multimode`. In `adern` steht die Zahl der Fasern.
 - **Patchkabel:** verbindet zwei Ports direkt und hat keine Nummer. Ein Eintrag an einem Ende reicht. Ist der Port am Gerät unbekannt, genügt die Geräte-ID.
 - **Weg:** wechselt an Patchfeldern und Dosen zwischen festem Kabel und Patchkabel und endet an einem aktiven Gerät.

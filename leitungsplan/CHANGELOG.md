@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.15.0
+
+- Jede Leitungsart hat ein eigenes Präfix: `ST` Strom, `NC` Netzwerk Kupfer, `NF` Glasfaser, `EL` Erdung, dazu wie bisher `TW`, `AW`, `HZ` und `LU`. Danach drei zufällig gezogene Stellen, zuerst eine Ziffer, ohne I und O, zum Beispiel `NC3T4`. Eine Nummer kommt nie zweimal vor.
+- Die neuen Nummern kommen mit den Dateien. Beim Abgleich benennt die App vorhandene Leitungen überall um, samt Notizen, Stromkreisen und Wegen. Bis dahin geht es mit `W` weiter.
+- Suche, Etikett-Scan und Fragen finden auch die frühere Nummer, sie steht bei der Leitung.
+- `kabel.csv` und `rohre.csv` haben am Ende die neue Spalte `alt`. Dateien ohne diese Spalte gehen weiter.
+
 ## 0.14.0
 
 - Ganz unten auf der Seite steht eine kurze Kennung des eingespielten Datenstands, zum Beispiel `7F3A-91C2`. Sie gilt für alle Dateien samt Zeitverlauf. Eigene Änderungen in der App ändern sie nicht, sie stehen daneben.
