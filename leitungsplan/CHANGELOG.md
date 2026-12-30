@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.16.0
+
+- Netzwerkdosen bekommen eine zufällige Nummer wie die Leitungen, zum Beispiel `ND3T4`.
+- Vorhandene Dosen benennt der Abgleich um, sobald die Dateien die neuen Nummern haben, samt Ports, Kabeln und Notizen. Suche und Etikett-Scan finden auch die frühere Nummer.
+- `netzgeraete.csv` hat am Ende die neue Spalte `alt`. Dateien ohne diese Spalte gehen weiter.
+
 ## 0.15.0
 
 - Jede Leitungsart hat ein eigenes Präfix: `ST` Strom, `NC` Netzwerk Kupfer, `NF` Glasfaser, `EL` Erdung, dazu wie bisher `TW`, `AW`, `HZ` und `LU`. Danach drei zufällig gezogene Stellen, zuerst eine Ziffer, ohne I und O, zum Beispiel `NC3T4`. Eine Nummer kommt nie zweimal vor.

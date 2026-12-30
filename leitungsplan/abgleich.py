@@ -22,7 +22,7 @@ TABELLEN = {
     'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv alt'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
     'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
-    'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen'),
+    'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen alt'),
     'ports': ('ports', 'id geraet port bezeichnung patch ziel status hinweis beleg offen'),
 }
 TABELLEN = {t: (datei, s.split()) for t, (datei, s) in TABELLEN.items()}
@@ -52,12 +52,17 @@ def neue_nummer(k, vergeben):
     return random.choice([n for n in frei if not any(n[:p] + '_' + n[p + 1:] in nah for p in (2, 3, 4))] or frei)
 
 
+VERWEISE = {'kabel': ('id', 'von', 'nach', 'duplex'), 'rohre': ('id', 'von', 'nach'), 'kreise': ('kabel',), 'netzgeraete': ('id',), 'ports': ('id', 'geraet', 'patch')}
+MIT_ALT = ('kabel', 'rohre', 'netzgeraete')
+
+
 def umbenennen(S, um):
-    """Leitungen in einem Stand umbenennen, samt allen Verweisen"""
-    n = lambda i: um.get(i, i)
-    for t in ('kabel', 'rohre'):
-        S[t] = {n(i): {**z, 'id': n(i), 'von': n(z['von']), 'nach': n(z['nach']), **({'duplex': n(z['duplex'])} if t == 'kabel' else {})} for i, z in S[t].items()}
-    S['kreise'] = {i: {**z, 'kabel': n(z['kabel'])} for i, z in S['kreise'].items()}
+    """Leitungen und Dosen in einem Stand umbenennen, samt allen Verweisen und Ports wie ND3T4:1"""
+    def n(i):
+        g, p, port = i.rpartition(':')
+        return um.get(g, g) + p + port if p else um.get(i, i)
+    for t, felder in VERWEISE.items():
+        S[t] = {z['id']: z for z in ({**z, **{f: n(z[f]) for f in felder}} for z in S[t].values())}
 
 
 def auffuellen(S):
@@ -71,13 +76,13 @@ def zusammen(B, A, D, loesung=None, vergeben=()):
     loesung, vergeben = loesung or {}, set(vergeben)
     B = auffuellen(B)
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
-    # Neue Nummern aus den Dateien zuerst übernehmen, sonst stünde jede Leitung doppelt da
-    L = lambda S: {**S['kabel'], **S['rohre']}
+    # Neue Nummern aus den Dateien zuerst übernehmen, sonst stünde alles doppelt da
+    L = lambda S: {i: z for t in MIT_ALT for i, z in S[t].items()}
     um = {z['alt']: i for i, z in L(D).items() if z['alt'] and z['alt'] not in L(D) and z['alt'] in {**L(A), **L(B)} and i not in {**L(A), **L(B)}}
     if um: umbenennen(A, um); umbenennen(B, um)
     for i in um.values():  # die alte Nummer selbst ist keine Änderung, über die jemand entscheiden muss
         for S in (A, B):
-            for t in ('kabel', 'rohre'):
+            for t in MIT_ALT:
                 if i in S[t]: S[t][i]['alt'] = L(D)[i]['alt']
     A0 = {t: dict(A[t]) for t in TABELLEN}
     for S in (A, B, D): vergeben |= {*L(S), *(z['alt'] for z in L(S).values())}
@@ -220,7 +225,7 @@ def haupt(quelle, ziel, schreiben):
     A = {t: tabelle(t, lambda d: lies(f'daten/{d}.csv')) for t in TABELLEN}
     D = {t: tabelle(t, lambda d: (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t in TABELLEN}
     E, r = zusammen(B, A, D)
-    if r['umbenannt']: print(len(r['umbenannt']), 'Leitungen der App hatten noch die alte Nummer')
+    if r['umbenannt']: print(len(r['umbenannt']), 'Leitungen und Dosen der App hatten noch die alte Nummer')
     print('Aus der App übernommen:', ', '.join(r['aus_app']) or 'nichts')
     for w in r['widersprueche']: print(f"Widerspruch {w['schluessel']}: App {w['app']!r}, Repo {w['datei']!r}. Repo bleibt, bitte in der App entscheiden.")
     if schreiben:

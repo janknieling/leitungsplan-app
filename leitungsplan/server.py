@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, auffuellen, kennung, kuerzel_von, neue_nummer, pruefsumme
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, MIT_ALT, auffuellen, kennung, kuerzel_von, neue_nummer, pruefsumme
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -62,8 +62,8 @@ def einrichten():
             db.execute(f'CREATE TABLE IF NOT EXISTS {t} ({", ".join(s + (" REAL" if s in ZAHLEN else " TEXT NOT NULL DEFAULT \'\'") + (" PRIMARY KEY" if i == 0 else "") for i, s in enumerate(sp))})')
         if 'einbau' not in [s[1] for s in db.execute('PRAGMA table_info(racks)')]: db.execute("ALTER TABLE racks ADD COLUMN einbau TEXT NOT NULL DEFAULT ''")  # 0.12.0
         if 'duplex' not in [s[1] for s in db.execute('PRAGMA table_info(kabel)')]: db.execute("ALTER TABLE kabel ADD COLUMN duplex TEXT NOT NULL DEFAULT ''")  # 0.14.0
-        for t in ('kabel', 'rohre'):
-            if 'alt' not in [s[1] for s in db.execute(f'PRAGMA table_info({t})')]: db.execute(f"ALTER TABLE {t} ADD COLUMN alt TEXT NOT NULL DEFAULT ''")  # 0.15.0
+        for t in MIT_ALT:
+            if 'alt' not in [s[1] for s in db.execute(f'PRAGMA table_info({t})')]: db.execute(f"ALTER TABLE {t} ADD COLUMN alt TEXT NOT NULL DEFAULT ''")  # 0.15.0, netzgeraete 0.16.0
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
@@ -102,7 +102,7 @@ def protokoll(db, wer, t, i, alt, neu):
 
 def vergeben(db):
     """Alle Nummern, die es gibt oder je gab. Sie kommen nie wieder."""
-    v = {x for t in ('kabel', 'rohre') for r in db.execute(f'SELECT id, alt FROM {t} UNION SELECT id, \'\' FROM aenderungen WHERE tabelle=?', (t,)) for x in r if x}
+    v = {x for t in MIT_ALT for r in db.execute(f'SELECT id, alt FROM {t} UNION SELECT id, \'\' FROM aenderungen WHERE tabelle=?', (t,)) for x in r if x}
     return v | {f"{r['kuerzel']}{r['letzte']:03d}" for r in db.execute('SELECT * FROM nummern')}  # Zählerstand aus Versionen bis 0.14
 
 
@@ -122,9 +122,9 @@ def kuerzel_neu(db, g, typ=''):
 
 
 def umnummern(db, um):
-    """Notizen und Wege im Raum auf neue Nummern umstellen"""
+    """Notizen, auch die an Ports, und Wege im Raum auf neue Nummern umstellen"""
     for alt, neu in um.items():
-        db.execute('UPDATE OR IGNORE notizen SET id=? WHERE id=?', (neu, alt))
+        for r in db.execute('SELECT id FROM notizen WHERE id=? OR id LIKE ?', (alt, alt + ':%')).fetchall(): db.execute('UPDATE OR IGNORE notizen SET id=? WHERE id=?', (neu + r[0][len(alt):], r[0]))
         db.execute('UPDATE objekte SET leitung=? WHERE leitung=?', (neu, alt))
 
 
@@ -241,7 +241,7 @@ def einspielen(db, b, wer):
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
     ersetzen(db, D, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
-    umnummern(db, {z['alt']: i for t in ('kabel', 'rohre') for i, z in D[t].items() if z['alt'] and z['alt'] not in D[t]})
+    umnummern(db, {z['alt']: i for t in MIT_ALT for i, z in D[t].items() if z['alt'] and z['alt'] not in D[t]})
     protokoll(db, wer, 'import', '', None, {t: len(D[t]) for t in TABELLEN})
     return {'ok': 1}
 
@@ -482,7 +482,7 @@ FELDER_NETZ = 'ort geschoss raum art bezeichnung typ bauart ports he he_hoehe au
 
 
 def netzgeraet(db, b, wer):
-    """Patchfeld, Switch, Dose usw. anlegen oder ändern. Die ID vergibt der Server: NS-X01 mit Ort, ND001 (Dose) und NK001 ohne."""
+    """Patchfeld, Switch, Dose usw. anlegen oder ändern. Die ID vergibt der Server: NS-X01 mit Ort, ND3T4 (Dose) und NK001 ohne."""
     i = text(b.get('id'), 20); alt = hole(db, 'netzgeraete', i) if i else None
     if i and not alt: raise Fehler(f'{i} gibt es nicht', 404)
     neu = {s: text(b[s], 60 if s != 'offen' else 400) for s in FELDER_NETZ if s in b}
@@ -511,7 +511,7 @@ def netzgeraet(db, b, wer):
         k = ('ND' if z['art'] == 'Dose' else 'NK') if frei else f"{z['ort']}-{NETZ[z['art']]['kuerzel']}"
         da = {r[0] for t in ('netzgeraete', 'geraete', 'kreise') for r in db.execute(f'SELECT id FROM {t}')}
         n = 1 + max((int(x[len(k):]) for x in da if re.fullmatch(re.escape(k) + r'\d+', x)), default=0)
-        i = f'{k}{n:03d}' if frei else f'{k}{n:02d}'; neu['beleg'] = 'J'
+        i = naechste(db, k) if k == 'ND' else f'{k}{n:03d}' if frei else f'{k}{n:02d}'; neu['beleg'] = 'J'
     lege(db, 'netzgeraete', {'id': i, **neu}, wer)
     return {'id': i}
 

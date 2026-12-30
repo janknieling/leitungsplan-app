@@ -177,7 +177,7 @@
    "id": "NC2FC",
    "bezeichnung": "Netzwerk Zimmer",
    "von": "NH-X01:3",
-   "nach": "ND001:1",
+   "nach": "ND4H7:1",
    "typ": "CAT7",
    "adern": "?",
    "querschnitt_mm2": "?",
@@ -190,7 +190,7 @@
    "id": "NC21Q",
    "bezeichnung": "Netzwerk Flur",
    "von": "NH-X01:4",
-   "nach": "ND002:1",
+   "nach": "ND8PC:1",
    "typ": "CAT7",
    "adern": "?",
    "querschnitt_mm2": "?",
@@ -353,7 +353,7 @@
    "he_hoehe": "1"
   },
   {
-   "id": "ND001",
+   "id": "ND4H7",
    "art": "Dose",
    "bezeichnung": "Dose Zimmer",
    "status": "Bestand",
@@ -362,7 +362,7 @@
    "ports": "2"
   },
   {
-   "id": "ND002",
+   "id": "ND8PC",
    "art": "Dose",
    "bezeichnung": "Dose Flur",
    "status": "Bestand",
@@ -433,8 +433,8 @@
    "patch": "NU-K01:1"
   },
   {
-   "id": "ND002:1",
-   "geraet": "ND002",
+   "id": "ND8PC:1",
+   "geraet": "ND8PC",
    "port": "1",
    "patch": "NK001:1"
   },

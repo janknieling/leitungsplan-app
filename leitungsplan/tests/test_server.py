@@ -73,7 +73,7 @@ class Test(unittest.TestCase):
         self.assertEqual([self.ruf('POST', 'entfernen', {'id': x})[0] for x in (nas, 'NB-K02')], [200, 200])
         pa, pb = g(ort='NA', art='Patchfeld', ports='24', he='3', bauart='Keystone')[1]['id'], g(ort='NB', art='Patchfeld', ports='1-12', he='1')[1]['id']
         sw, do, ap = g(ort='NA', art='Switch', ports='8, sfp1', he='4', he_hoehe='2')[1]['id'], g(art='Dose', raum='Büro', ports='2')[1]['id'], g(art='Access Point', raum='Flur')[1]['id']
-        self.assertEqual((pa, pb, sw, do, ap), ('NA-X01', 'NB-X01', 'NA-K01', 'ND001', 'NK001'))
+        self.assertEqual((pa, pb, sw, ap), ('NA-X01', 'NB-X01', 'NA-K01', 'NK001')); self.assertRegex(do, r'^ND[1-9]\w\w$')
         for k in (dict(he='5'), dict(he='11'), dict(he='10', he_hoehe='2'), dict(ports='24, 3'), dict(ports='a b'), dict(ort='HV', he='1'), dict(ort='Büro'), dict(art='Toaster')):
             self.assertIn(g(**{'ort': 'NA', 'art': 'Switch', **k})[0], (400, 409), k)
         self.assertEqual(n('racks', id='NA', he='4')[0], 400)
@@ -276,6 +276,20 @@ class Test(unittest.TestCase):
         # Export mit neuen Nummern in Dateien, die noch die alten haben, und umgekehrt
         self.assertIn(';W005\n', server.exportdateien()['daten/kabel.csv'])
         self.ruf('POST', 'notiz', {'id': 'ST5AK', 'text': ''}); self.ruf('POST', 'modell', {'leitungen': WEGE}); self.ruf('POST', 'import', {**e, 'ersetzen': True})
+
+    def test_dosen_umstellen(self):
+        """Alte Dosennummern: Ports, Kabel, Patchkabel und Notizen ziehen mit"""
+        dose, port = (lambda i, **k: {'id': i, 'art': 'Dose', 'ports': '2', 'raum': 'Bad', **k}), lambda i, **k: {'id': i, 'geraet': i[:-2], 'port': i[-1], **k}
+        N = lambda i, **k: {'racks': [], 'netzgeraete': [dose(i, **k), dose('ND002')], 'ports': [port(i + ':1', bezeichnung='links'), port('ND002:1', patch=i + ':1')], 'kabel': [*DATEN['kabel'], kabel('ST3T4', gewerk='netzwerk', von='HV', nach=i + ':1')]}
+        e = {'grundriss': GRUND, 'fertig': 1}; self.ruf('POST', 'import', {'daten': {**DATEN, **N('ND001')}, 'grundriss': GRUND, 'ersetzen': True})
+        for i in ('ND001', 'ND001:1'): self.ruf('POST', 'notiz', {'id': i, 'text': i})
+        self.assertEqual(self.ruf('POST', 'netz', {'tabelle': 'ports', 'id': 'ND001:2', 'bezeichnung': 'aus der App'})[0], 200)
+        r = self.ruf('POST', 'abgleich', {**e, 'daten': {**DATEN, **N('ND7K3', alt='ND001')}})[1]; d = self.ruf('GET', 'daten')[1]
+        self.assertEqual((r['fertig'], r['umbenannt'], r['aus_datei'], r['aus_app']), (True, {'ND001': 'ND7K3'}, [], ['ND7K3:2']))
+        self.assertEqual(({z['id']: z['alt'] for z in d['netzgeraete']}, {z['id']: (z['geraet'], z['patch']) for z in d['ports']}), ({'ND7K3': 'ND001', 'ND002': ''}, {'ND7K3:1': ('ND7K3', ''), 'ND002:1': ('ND002', 'ND7K3:1'), 'ND7K3:2': ('ND7K3', '')}))
+        self.assertEqual((sorted(d['notizen']), {z['id']: z['nach'] for z in d['kabel']}['ST3T4'], 'ND001' in json.dumps(d['ports'])), (['ND7K3', 'ND7K3:1'], 'ND7K3:1', False))
+        for i in d['notizen']: self.ruf('POST', 'notiz', {'id': i, 'text': ''})
+        self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
 
     def test_gleichzeitig(self):
         ids = []; f = lambda: ids.append(self.ruf('POST', 'leitung', {'gewerk': 'erdung', 'bezeichnung': 'x'})[1]['id'])
