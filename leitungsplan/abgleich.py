@@ -18,7 +18,7 @@ TABELLEN = {
     'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk'),
     'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
-    'racks': ('racks', 'ort he zaehlung beleg offen'),
+    'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
     'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen'),
     'ports': ('ports', 'id geraet port bezeichnung patch ziel status hinweis beleg offen'),
 }

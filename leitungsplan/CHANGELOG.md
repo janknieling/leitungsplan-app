@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.12.0
+
+- Racks erscheinen als Frontansicht: Rahmen mit Höheneinheiten, darin Patchfelder, Switches und andere Geräte in ihrer Höhe. Belegte Ports sind direkt am Gerät farbig.
+- Ein Tipp auf eine freie Höheneinheit baut auch ein schon erfasstes Gerät dort ein.
+- Zubehör ohne ID wie Fachboden, Bürstenleiste oder Kabelführung lässt sich am Rack eintragen (neue Spalte `einbau` in `racks`).
+- Kleine Geräte dürfen sich eine Höheneinheit teilen, zum Beispiel auf einem Fachboden.
+- Neue Gerätearten: Gateway, NAS, Einplatinenrechner, Glasfasermodem, Powerline-Adapter. Geräte dieser Arten aus eingespielten Dateien ließen sich bisher nicht bearbeiten.
+
 ## 0.11.0
 
 - Neuer Reiter „Netzwerk“: Racks mit ihren Höheneinheiten, darin Patchfelder, Switches und andere Geräte mit allen Ports. Patchfelder sind als Keystone oder fest eingebaut gekennzeichnet.

@@ -65,6 +65,12 @@ class Test(unittest.TestCase):
         self.assertEqual((n('racks', id='NA', neu=1)[0], n('racks', id='NB', he='5')[0], n('racks', id='NB', neu=1, name='B', he='x')[0]), (409, 404, 400))
         n('racks', id='NB', neu=1, he='6', name='Rack B', geschoss='SCH')
         g = lambda **k: n('netzgeraete', **k)
+        # Zubehör ohne ID, kleine Geräte teilen sich eine Höheneinheit
+        self.assertEqual([n('racks', id='NB', einbau=x)[0] for x in ('Fachboden', '7 Fachboden', '3-2 Blende', '2 Fachboden, 5-6 Blende')], [400, 400, 400, 200])
+        self.assertEqual((n('racks', id='NB', zaehlung='von unten')[0], d('racks')['NB']['zaehlung'], d('racks')['NB']['einbau']), (200, 'unten', '2 Fachboden, 5-6 Blende'))
+        nas = g(ort='NB', art='NAS', he='2', he_hoehe='2')[1]['id']
+        self.assertEqual([g(ort='NB', art=a, he='2')[0] for a in ('Einplatinenrechner', 'Switch')], [200, 409])
+        self.assertEqual([self.ruf('POST', 'entfernen', {'id': x})[0] for x in (nas, 'NB-K02')], [200, 200])
         pa, pb = g(ort='NA', art='Patchfeld', ports='24', he='3', bauart='Keystone')[1]['id'], g(ort='NB', art='Patchfeld', ports='1-12', he='1')[1]['id']
         sw, do, ap = g(ort='NA', art='Switch', ports='8, sfp1', he='4', he_hoehe='2')[1]['id'], g(art='Dose', raum='Büro', ports='2')[1]['id'], g(art='Access Point', raum='Flur')[1]['id']
         self.assertEqual((pa, pb, sw, do, ap), ('NA-X01', 'NB-X01', 'NA-K01', 'ND001', 'NK001'))
