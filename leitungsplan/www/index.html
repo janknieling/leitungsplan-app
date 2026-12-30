@@ -89,7 +89,7 @@ pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
 <main>
 <div class="two" id="wrap">
 <div>
-<form id="imp" hidden><div><h2 id="i-h">Daten einspielen</h2><p><span id="i-t">Die Datenbank ist noch leer.</span> Wähle <b>daten.json</b> und <b>grundriss.json</b> zusammen aus. Für das 3D-Modell nimm <b>haus-im-zeitverlauf.html</b> und <b>leitungen.json</b> dazu, für die Fragen <b>wissen.json</b>. Diese drei gehen auch allein.</p></div><label class="w6">Dateien<input id="i-f" type="file" accept=".json,.html" multiple></label><div id="i-r"></div><div class="bar"><button class="main" id="i-b">Daten einspielen</button><button type="button" id="i-x" hidden>Abbrechen</button><span id="i-e" role="alert"></span></div></form>
+<form id="imp" hidden><div><h2 id="i-h">Daten einspielen</h2><p><span id="i-t">Die Datenbank ist noch leer.</span> Wähle <b>daten.json</b> und <b>grundriss.json</b> zusammen aus. Für das 3D-Modell nimm <b>haus-im-zeitverlauf.html</b> und <b>leitungen.json</b> dazu, für die Fragen <b>wissen.json</b>. Diese drei gehen auch allein. Ein ZIP mit diesen Dateien geht ebenso.</p></div><label class="w6">Dateien<input id="i-f" type="file" accept=".json,.html,.zip" multiple></label><div id="i-r"></div><div class="bar"><button class="main" id="i-b">Daten einspielen</button><button type="button" id="i-x" hidden>Abbrechen</button><span id="i-e" role="alert"></span></div></form>
 <section id="v-plan">
 <div class="bar" id="floors"></div>
 <div class="bar" id="layers" role="group" aria-label="Leitungsarten ein- und ausblenden"></div>
@@ -480,10 +480,21 @@ function abgZeigen(r){const wert=(w,v)=>{if(v===''||v==null)return w.art==='gelo
  const l=(t,a)=>`<h3>${t}</h3><p>${a.length?a.map(esc).join(', '):'nichts'}</p>`,W=r.widersprueche,rest=a=>a.filter(i=>!W.some(w=>w.id===i));
  $('i-r').innerHTML=l('Neu aus den Dateien',rest(r.aus_datei))+l('Bleibt aus der App',rest(r.aus_app))+(W.length?`<h3>${W.length===1?'Ein Widerspruch':W.length+' Widersprüche'}</h3>`+W.map(w=>`<fieldset><legend><b>${esc(w.id)}</b> ${esc(w.name)}${w.feld?', '+esc(FELD[w.feld]||w.feld[0].toUpperCase()+w.feld.slice(1)):w.tabelle==='lage'?'Lage im Plan':w.art==='nummer'?': Nummer doppelt vergeben':''}</legend>${[['app',w.art==='nummer'?'Dieselbe Leitung, Angaben aus der App':'App',w.app],['datei',w.art==='nummer'?'Dieselbe Leitung, Angaben aus der Datei':'Datei',w.datei],...(w.art==='nummer'?[['neu','Zwei Leitungen, die aus der App bekommt eine neue Nummer',null]]:[])].map(([v,n,x])=>`<label><input type="radio" name="${esc(w.schluessel)}" value="${v}" ${abg.loesung[w.schluessel]===v?'checked':''}> <span>${n}${x===null?'':': '+wert(w,x)}</span></label>`).join('')}</fieldset>`).join(''):'');
  $('i-b').textContent=!W.length&&!r.aus_datei.length?'Stand übernehmen':'Abgleichen';$('i-r').scrollIntoView({block:'nearest'})}
+/* ZIP im Browser entpacken: Name ohne Ordner, nur Dateien, die zum Einspielen gehören */
+const IMP=['daten.json','grundriss.json','haus-im-zeitverlauf.html','leitungen.json','wissen.json'];
+async function zipLesen(z){const kaputt=Error(z.name+' ist kein lesbares ZIP'),aus=[];let v,p,n;
+ try{const b=await z.arrayBuffer();v=new DataView(b);let e=b.byteLength-22;while(v.getUint32(e,true)!==0x06054b50)e--;n=v.getUint16(e+10,true);p=v.getUint32(e+16,true)}catch{throw kaputt}
+ for(;n--;){let name,ver,art,lang,roh;try{if(v.getUint32(p,true)!==0x02014b50)throw 0;const g=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),l=v.getUint32(p+42,true),pfad=new TextDecoder().decode(new Uint8Array(v.buffer,p+46,nl));ver=v.getUint16(p+8,true)&1;art=v.getUint16(p+10,true);lang=v.getUint32(p+24,true);name=pfad.startsWith('__MACOSX/')?'':pfad.split('/').pop();p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
+   if(IMP.includes(name))roh=new Uint8Array(v.buffer,l+30+v.getUint16(l+26,true)+v.getUint16(l+28,true),g)}catch{throw kaputt}
+  if(!roh)continue;if(ver)throw Error(z.name+' ist mit einem Passwort geschützt');if(aus.some(x=>x.name===name))throw Error(name+' steckt mehrfach in '+z.name);
+  let d=roh;if(art===8)try{d=new Uint8Array(await new Response(new Blob([roh]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}catch{throw kaputt}else if(art)throw kaputt;
+  if(d.length!==lang)throw kaputt;aus.push(new File([d],name))}
+ if(!aus.length)throw Error('In '+z.name+' ist keine passende Datei');return aus}
 $('i-f').addEventListener('change',()=>{abg=null;$('i-r').innerHTML=$('i-e').textContent='';if($('i-b').dataset.neu)$('i-b').textContent='Vergleichen'});
 $('i-r').addEventListener('change',e=>{if(abg&&e.target.type==='radio'){abg.loesung[e.target.name]=e.target.value;$('i-e').textContent=''}});
-$('imp').addEventListener('submit',async e=>{e.preventDefault();const b=$('i-b'),f=[...$('i-f').files],n=x=>f.find(y=>y.name===x),neu=b.dataset.neu,lj=async x=>{try{return JSON.parse(await n(x).text())}catch{throw Error(x+' ist kein gültiges JSON')}};$('i-e').textContent='';
- const d2=n('daten.json')&&n('grundriss.json'),mo=n('haus-im-zeitverlauf.html')||n('leitungen.json'),wi=n('wissen.json'),fremd=f.filter(x=>!['daten.json','grundriss.json','haus-im-zeitverlauf.html','leitungen.json','wissen.json'].includes(x.name));
+$('imp').addEventListener('submit',async e=>{e.preventDefault();const b=$('i-b'),f=[],n=x=>f.find(y=>y.name===x),neu=b.dataset.neu,lj=async x=>{try{return JSON.parse(await n(x).text())}catch{throw Error(x+' ist kein gültiges JSON')}};$('i-e').textContent='';if(b.disabled)return;
+ b.disabled=true;try{for(const x of $('i-f').files)for(const y of/\.zip$/i.test(x.name)?await zipLesen(x):[x]){if(n(y.name))throw Error(y.name+' ist doppelt ausgewählt');f.push(y)}}catch(x){$('i-e').textContent=x.message;return}finally{b.disabled=false}
+ const d2=n('daten.json')&&n('grundriss.json'),mo=n('haus-im-zeitverlauf.html')||n('leitungen.json'),wi=n('wissen.json'),fremd=f.filter(x=>!IMP.includes(x.name));
  if(fremd.length){$('i-e').textContent='Unbekannte Datei: '+fremd.map(x=>x.name).join(', ');return}
  if(!d2&&(!neu||n('daten.json')||n('grundriss.json')||!mo&&!wi)){$('i-e').textContent='Wähle daten.json und grundriss.json zusammen aus.';return}
  if(abg&&abg.r.widersprueche.some(w=>!abg.loesung[w.schluessel])){$('i-e').textContent='Entscheide bitte erst alle Widersprüche.';return}
