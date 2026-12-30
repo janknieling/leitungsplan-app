@@ -19,6 +19,16 @@
    "kuerzel": "WU",
    "name": "Wasseruhr",
    "art": "Wasser"
+  },
+  {
+   "kuerzel": "NH",
+   "name": "Netzwerkrack Haus",
+   "art": "Technik"
+  },
+  {
+   "kuerzel": "NU",
+   "name": "Netzwerkrack Schuppen",
+   "art": "Technik"
   }
  ],
  "geraete": [
@@ -136,6 +146,58 @@
    "stromkreis": "",
    "status": "geplant",
    "gewerk": "strom"
+  },
+  {
+   "id": "W005",
+   "bezeichnung": "Verbindung Schuppen 1",
+   "von": "NH-X01:1",
+   "nach": "NU-X01:1",
+   "typ": "CAT7",
+   "adern": "?",
+   "querschnitt_mm2": "?",
+   "laenge_m": "25",
+   "status": "Bestand",
+   "etikett": "bereit",
+   "gewerk": "netzwerk"
+  },
+  {
+   "id": "W006",
+   "bezeichnung": "Verbindung Schuppen 2",
+   "von": "NH-X01:2",
+   "nach": "NU-X01:2",
+   "typ": "CAT7",
+   "adern": "?",
+   "querschnitt_mm2": "?",
+   "laenge_m": "",
+   "status": "Bestand",
+   "etikett": "bereit",
+   "gewerk": "netzwerk"
+  },
+  {
+   "id": "W007",
+   "bezeichnung": "Netzwerk Zimmer",
+   "von": "NH-X01:3",
+   "nach": "ND001:1",
+   "typ": "CAT7",
+   "adern": "?",
+   "querschnitt_mm2": "?",
+   "laenge_m": "",
+   "status": "Bestand",
+   "etikett": "bereit",
+   "gewerk": "netzwerk"
+  },
+  {
+   "id": "W008",
+   "bezeichnung": "Netzwerk Flur",
+   "von": "NH-X01:4",
+   "nach": "ND002:1",
+   "typ": "CAT7",
+   "adern": "?",
+   "querschnitt_mm2": "?",
+   "laenge_m": "",
+   "status": "Bestand",
+   "etikett": "bereit",
+   "gewerk": "netzwerk"
   }
  ],
  "rohre": [
@@ -178,6 +240,21 @@
    "x": 1.5,
    "y": 0.5,
    "sicher": "ja"
+  },
+  {
+   "objekt": "NH",
+   "geschoss": "EG",
+   "x": 7,
+   "y": 2,
+   "sicher": "ja"
+  },
+  {
+   "objekt": "NU",
+   "geschoss": "SCH",
+   "x": 2.5,
+   "y": 1.5,
+   "sicher": "nein",
+   "hinweis": "geschätzt"
   }
  ],
  "wege": [
@@ -197,6 +274,176 @@
     ]
    ],
    "sicher": "nein"
+  }
+ ],
+ "racks": [
+  {
+   "ort": "NH",
+   "he": "9",
+   "zaehlung": "unten"
+  },
+  {
+   "ort": "NU",
+   "he": "6",
+   "zaehlung": "unten"
+  }
+ ],
+ "netzgeraete": [
+  {
+   "id": "NH-X01",
+   "art": "Patchfeld",
+   "bezeichnung": "Haus und Schuppen",
+   "status": "Bestand",
+   "ort": "NH",
+   "bauart": "Keystone",
+   "ports": "24",
+   "he": "8",
+   "he_hoehe": "1",
+   "auflegung": "T568B"
+  },
+  {
+   "id": "NH-K01",
+   "art": "Switch",
+   "bezeichnung": "Switch Haus",
+   "status": "Bestand",
+   "ort": "NH",
+   "ports": "16, SFP1, SFP2",
+   "he": "7",
+   "he_hoehe": "1"
+  },
+  {
+   "id": "NH-K02",
+   "art": "Router",
+   "bezeichnung": "Router",
+   "status": "Bestand",
+   "ort": "NH",
+   "ports": "8, WAN",
+   "he": "5",
+   "he_hoehe": "1"
+  },
+  {
+   "id": "NH-G01",
+   "art": "USV",
+   "bezeichnung": "USV",
+   "status": "Bestand",
+   "ort": "NH",
+   "he": "1",
+   "he_hoehe": "2"
+  },
+  {
+   "id": "NU-X01",
+   "art": "Patchfeld",
+   "bezeichnung": "Schuppen",
+   "status": "Bestand",
+   "ort": "NU",
+   "bauart": "fest",
+   "ports": "12",
+   "he": "6",
+   "he_hoehe": "1"
+  },
+  {
+   "id": "NU-K01",
+   "art": "Switch",
+   "bezeichnung": "Switch Schuppen",
+   "status": "Bestand",
+   "ort": "NU",
+   "ports": "8",
+   "he": "4",
+   "he_hoehe": "1"
+  },
+  {
+   "id": "ND001",
+   "art": "Dose",
+   "bezeichnung": "Dose Zimmer",
+   "status": "Bestand",
+   "geschoss": "OG",
+   "raum": "Zimmer",
+   "ports": "2"
+  },
+  {
+   "id": "ND002",
+   "art": "Dose",
+   "bezeichnung": "Dose Flur",
+   "status": "Bestand",
+   "geschoss": "OG",
+   "raum": "Flur",
+   "ports": "2"
+  },
+  {
+   "id": "NK001",
+   "art": "Access Point",
+   "bezeichnung": "AP Flur",
+   "status": "Bestand",
+   "geschoss": "OG",
+   "raum": "Flur",
+   "ports": "1"
+  }
+ ],
+ "ports": [
+  {
+   "id": "NH-X01:1",
+   "geraet": "NH-X01",
+   "port": "1",
+   "patch": "NH-K01:1",
+   "status": "belegt"
+  },
+  {
+   "id": "NH-X01:2",
+   "geraet": "NH-X01",
+   "port": "2",
+   "status": "reserviert"
+  },
+  {
+   "id": "NH-X01:3",
+   "geraet": "NH-X01",
+   "port": "3",
+   "patch": "NH-K01:2",
+   "status": "belegt"
+  },
+  {
+   "id": "NH-X01:4",
+   "geraet": "NH-X01",
+   "port": "4",
+   "patch": "NH-K01:3",
+   "status": "belegt"
+  },
+  {
+   "id": "NH-X01:5",
+   "geraet": "NH-X01",
+   "port": "5",
+   "status": "frei"
+  },
+  {
+   "id": "NH-X01:6",
+   "geraet": "NH-X01",
+   "port": "6",
+   "status": "frei"
+  },
+  {
+   "id": "NH-K02:1",
+   "geraet": "NH-K02",
+   "port": "1",
+   "patch": "NH-K01:16"
+  },
+  {
+   "id": "NU-X01:1",
+   "geraet": "NU-X01",
+   "port": "1",
+   "patch": "NU-K01:1"
+  },
+  {
+   "id": "ND002:1",
+   "geraet": "ND002",
+   "port": "1",
+   "patch": "NK001:1"
+  },
+  {
+   "id": "NU-X01:3",
+   "geraet": "NU-X01",
+   "port": "3",
+   "status": "reserviert",
+   "ziel": "Kamera Einfahrt",
+   "offen": "Kabel noch nicht verlegt"
   }
  ]
 }

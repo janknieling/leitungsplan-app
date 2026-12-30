@@ -43,7 +43,7 @@ jobs:
               except OSError: time.sleep(1)
           else: raise SystemExit('Server antwortet nicht')
           hole('api/import', {n: json.load(open(f'beispiel/{n}.json')) for n in ('daten', 'grundriss')})
-          assert len(json.loads(hole('api/daten'))['kabel']) == 4
+          assert len(json.loads(hole('api/daten'))['kabel']) == 8
           assert '<title>Leitungsplan' in hole('')
           PY
       - name: Protokoll

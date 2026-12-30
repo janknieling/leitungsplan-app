@@ -1,5 +1,5 @@
 name: Leitungsplan
-version: "0.10.1"
+version: "0.11.0"
 slug: leitungsplan
 description: Kabel, Rohre, Stromkreise und Erdung mit IDs und Hausplan
 url: https://github.com/janknieling/leitungsplan-app

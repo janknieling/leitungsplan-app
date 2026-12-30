@@ -55,6 +55,45 @@ class Test(unittest.TestCase):
         self.assertEqual(l(bezeichnung=' ')[0], 400)
         self.assertEqual(l(id='W999')[0], 404)
 
+    def test_netz(self):
+        n = lambda t, **k: self.ruf('POST', 'netz', {'tabelle': t, **k})
+        d = lambda t: {z[server.TABELLEN[t][1][0]]: z for z in self.ruf('GET', 'daten')[1][t]}
+        # Racks sind Orte
+        self.assertEqual(n('racks', id='NA', neu=1, he='10')[0], 400)
+        self.assertEqual(n('racks', id='NA', neu=1, he='10', name='Rack A', geschoss='KG')[1]['id'], 'NA')
+        self.assertEqual((d('orte')['NA']['name'], d('lage')['NA']['x']), ('Rack A', None))
+        self.assertEqual((n('racks', id='NA', neu=1)[0], n('racks', id='NB', he='5')[0], n('racks', id='NB', neu=1, name='B', he='x')[0]), (409, 404, 400))
+        n('racks', id='NB', neu=1, he='6', name='Rack B', geschoss='SCH')
+        g = lambda **k: n('netzgeraete', **k)
+        pa, pb = g(ort='NA', art='Patchfeld', ports='24', he='3', bauart='Keystone')[1]['id'], g(ort='NB', art='Patchfeld', ports='1-12', he='1')[1]['id']
+        sw, do, ap = g(ort='NA', art='Switch', ports='8, sfp1', he='4', he_hoehe='2')[1]['id'], g(art='Dose', raum='Büro', ports='2')[1]['id'], g(art='Access Point', raum='Flur')[1]['id']
+        self.assertEqual((pa, pb, sw, do, ap), ('NA-X01', 'NB-X01', 'NA-K01', 'ND001', 'NK001'))
+        for k in (dict(he='5'), dict(he='11'), dict(he='10', he_hoehe='2'), dict(ports='24, 3'), dict(ports='a b'), dict(ort='HV', he='1'), dict(ort='Büro'), dict(art='Toaster')):
+            self.assertIn(g(**{'ort': 'NA', 'art': 'Switch', **k})[0], (400, 409), k)
+        self.assertEqual(n('racks', id='NA', he='4')[0], 400)
+        # Festes Kabel steht in kabel.von und kabel.nach
+        p = lambda i, **k: n('ports', id=i, **k)
+        w = p('NA-X01:1', kabel='neu', gegen='nb-x01:1', bezeichnung='Verbindung B', typ='CAT7')[1]['kabel']
+        self.assertEqual([d('kabel')[w][s] for s in ('von', 'nach', 'typ', 'gewerk', 'etikett')], ['NA-X01:1', 'NB-X01:1', 'CAT7', 'netzwerk', 'bereit'])
+        self.assertEqual((d('ports')['NB-X01:1']['status'], p('NA-X01:2', kabel='neu', gegen='NB-X01:1')[0]), ('belegt', 409))
+        self.assertEqual((p('NA-X01:25')[0], p('NA-X01:3', kabel='neu', gegen='NB-X01:13')[0], p('NA-X01:3', kabel='W999')[0]), (404, 404, 400))
+        self.assertEqual(self.ruf('POST', 'leitung', {'gewerk': 'netzwerk', 'bezeichnung': 'x', 'von': 'NB-X01:1', 'nach': '?'})[0], 409)
+        p('NB-X01:1', kabel=w, gegen='NA-X01:2')  # umgesteckt, die Richtung bleibt
+        self.assertEqual((d('kabel')[w]['von'], d('kabel')[w]['nach']), ('NA-X01:2', 'NB-X01:1'))
+        self.assertEqual(p('HV-F1:1', kabel='neu', gegen='NA-X01:5')[0], 200)  # Port eines vorhandenen Geräts
+        # Patchkabel gilt an beiden Enden
+        self.assertEqual(p('NA-X01:2', patch='NA-K01:SFP1')[0], 200)
+        self.assertEqual((d('ports')['NA-K01:SFP1']['patch'], p('NA-X01:4', patch='NA-K01:SFP1')[0], p('NA-X01:4', patch='NA-X01:4')[0], p('NA-X01:4', patch='NIX')[0]), ('NA-X01:2', 409, 400, 400))
+        p('NA-X01:2', patch='NA-K01:3'); self.assertEqual((d('ports')['NA-K01:SFP1']['patch'], d('ports')['NA-K01:3']['patch']), ('', 'NA-X01:2'))
+        self.assertEqual((p('NB-X01:1', patch=ap)[0], g(id=ap, bezeichnung='AP Flur', art='Access Point')[0]), (200, 200))
+        # Verkleinern und Entfernen nur ohne feste Kabel
+        self.assertEqual((g(id='NB-X01', ports='2-12')[0], self.ruf('POST', 'entfernen', {'id': 'NB-X01'})[0], self.ruf('POST', 'entfernen', {'id': sw})[0]), (400, 400, 200))
+        self.assertEqual((d('ports')['NA-X01:2']['patch'], d('netzgeraete')[sw]['status'], p(sw + ':1')[0], g(ort='NA', art='Switch', he='4')[1]['id']), ('', 'entfernt', 404, 'NA-K02'))
+        self.assertEqual(p('NB-X01:1', kabel='')[1]['kabel'], ''); self.assertEqual(d('kabel')[w]['nach'], 'NB-X01')
+        # Dateien ohne die neuen Abschnitte lassen sie in Ruhe
+        vor = d('ports'); r = self.ruf('POST', 'abgleich', {'daten': DATEN, 'grundriss': GRUND, 'fertig': 1, 'loesung': {}})[1]
+        self.assertEqual(d('ports'), vor); self.assertNotIn('NA-X01:2', r['aus_datei'])
+
     def test_raum(self):
         L = WEGE; m = lambda **k: self.ruf('POST', 'modell', k)[0]
         self.assertEqual(self.ruf('GET', 'leitungen.json')[0], 404); self.assertFalse(self.ruf('GET', 'daten')[1]['modell'])
