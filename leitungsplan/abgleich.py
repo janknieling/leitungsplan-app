@@ -8,6 +8,9 @@ Die App ruft zusammen() auf. Für die Gegenrichtung, Export der App in die CSV-D
     python3 abgleich.py <export.zip oder Ordner des Exports> <Ordner der CSV-Dateien> [--schreiben]
 Bei Widersprüchen bleibt dann der Stand im Repo, entschieden wird in der App.
 
+Fehlende feste IDs (Spalte schluessel) in den CSV-Dateien ergänzen:
+    python3 abgleich.py --schluessel <Ordner der CSV-Dateien>
+
 Kennung eines Datenstands zum Vergleich mit der Anzeige in der App:
     python3 abgleich.py --kennung <ZIP oder Ordner mit den Dateien zum Einspielen>
 """
@@ -15,15 +18,15 @@ import csv, hashlib, io, json, pathlib, random, re, sys, zipfile
 
 # Spalten in der Reihenfolge der CSV-Dateien. Erste Spalte ist der Schlüssel.
 TABELLEN = {
-    'orte': ('orte', 'kuerzel name art bemerkung'),
-    'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen'),
-    'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen'),
-    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex alt'),
-    'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv alt'),
+    'orte': ('orte', 'kuerzel name art bemerkung schluessel'),
+    'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen schluessel'),
+    'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen schluessel'),
+    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex alt schluessel'),
+    'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv alt schluessel'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
     'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
-    'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen'),
-    'ports': ('ports', 'id geraet port bezeichnung patch ziel status hinweis beleg offen'),
+    'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen alt schluessel'),
+    'ports': ('ports', 'id geraet port bezeichnung patch ziel status hinweis beleg offen schluessel'),
 }
 TABELLEN = {t: (datei, s.split()) for t, (datei, s) in TABELLEN.items()}
 # Seit 0.11.0. Fehlt so ein Abschnitt in den Dateien, bleibt er in der App, wie er ist.
@@ -52,12 +55,63 @@ def neue_nummer(k, vergeben):
     return random.choice([n for n in frei if not any(n[:p] + '_' + n[p + 1:] in nah for p in (2, 3, 4))] or frei)
 
 
+# Wo sichtbare IDs stehen. In von, nach, geraete, speisung und patch können es mehrere sein, mit Text dazwischen.
+VERWEISE = {
+    'orte': ('kuerzel',), 'geraete': ('id', 'ort', 'speisung'), 'kreise': ('id', 'verteiler', 'geraete', 'kabel'), 'kabel': ('id', 'von', 'nach', 'stromkreis', 'duplex'),
+    'rohre': ('id', 'von', 'nach'), 'lage': ('objekt',), 'racks': ('ort',), 'netzgeraete': ('id', 'ort'), 'ports': ('id', 'geraet', 'patch')}
+MIT_ALT = ('kabel', 'rohre', 'netzgeraete')
+
+# Feste ID im Hintergrund: Sie ändert sich nie, auch wenn die sichtbare ID wechselt. racks und lage gehören zu ihrem Ort und brauchen keine.
+MIT_SCHLUESSEL = tuple(t for t, (_, sp) in TABELLEN.items() if 'schluessel' in sp)
+
+
+def neuer_schluessel():
+    """Vorn ein Buchstabe, damit keine Tabellenkalkulation eine Zahl daraus macht. 34^7 mal 24 Möglichkeiten, Dopplungen sind praktisch ausgeschlossen."""
+    return random.choice(ZEICHEN[10:].lower()) + ''.join(random.choices(ZEICHEN.lower(), k=7))
+
+
+def mit_schluessel(S):
+    """Fehlende feste IDs ergänzen, vorhandene bleiben"""
+    return {t: {i: {**z, 'schluessel': z['schluessel'] or neuer_schluessel()} if t in MIT_SCHLUESSEL else z for i, z in zeilen.items()} for t, zeilen in S.items()}
+
+
+def ohne_schluessel(z): return z and {k: v for k, v in z.items() if k != 'schluessel'}
+
+
+def neue_id(i, um):
+    """Ein Port wie ND3T4:1 zieht mit seinem Gerät um"""
+    g, p, port = i.rpartition(':')
+    return um[i] if i in um else um[g] + p + port if p and g in um else i
+
+
 def umbenennen(S, um):
-    """Leitungen in einem Stand umbenennen, samt allen Verweisen"""
-    n = lambda i: um.get(i, i)
-    for t in ('kabel', 'rohre'):
-        S[t] = {n(i): {**z, 'id': n(i), 'von': n(z['von']), 'nach': n(z['nach']), **({'duplex': n(z['duplex'])} if t == 'kabel' else {})} for i, z in S[t].items()}
-    S['kreise'] = {i: {**z, 'kabel': n(z['kabel'])} for i, z in S['kreise'].items()}
+    """Sichtbare IDs in einem Stand ändern, samt allen Verweisen. Auch ein Tausch zweier IDs geht."""
+    for t, felder in VERWEISE.items():
+        ziele = {neue_id(i, um) for i in S[t] if neue_id(i, um) != i}
+        zeilen = [z for i, z in S[t].items() if neue_id(i, um) != i or i not in ziele]  # wer den Platz räumen muss, ist in den Dateien gelöscht
+        S[t] = {z[felder[0]]: z for z in ({**z, **{f: re.sub(r'[^\s,;+>()]+', lambda m: neue_id(m[0], um), z[f]) for f in felder}} for z in zeilen)}
+
+
+def umbenannt(A, B, D):
+    """{bisherige ID: neue ID} für alles, was in den Dateien D anders heißt. Erkannt an der festen ID, bei Leitungen und Dosen auch an der Spalte alt."""
+    um = {}
+    for t in MIT_ALT:
+        for i, z in D[t].items():
+            if z['alt'] and z['alt'] not in D[t] and (z['alt'] in A[t] or z['alt'] in B[t]) and i not in A[t] and i not in B[t]: um[z['alt']] = i
+    for t in MIT_SCHLUESSEL:
+        da = {z['schluessel']: i for i, z in D[t].items() if z['schluessel']}
+        for S in (A, B):
+            for i, z in S[t].items():
+                if da.get(z['schluessel'], i) != i: um.setdefault(i, da[z['schluessel']])
+    while True:  # Steht auf dem neuen Platz etwas, das jemand in der App geändert hat, wird nicht umbenannt, sondern gefragt
+        stoert = set()
+        for t in VERWEISE:
+            ziele = {neue_id(i, um) for i in {**A[t], **B[t]} if neue_id(i, um) != i}
+            stoert |= {i for i, z in A[t].items() if i in ziele and neue_id(i, um) == i and ohne_schluessel(z) != ohne_schluessel(B[t].get(i))}
+        weg = [i for i, j in um.items() if any(s == j or s.startswith(j + ':') for s in stoert)]
+        if not weg: break
+        for i in weg: del um[i]
+    return {i: j for i, j in um.items() if ':' not in i or neue_id(i, {x: y for x, y in um.items() if x != i}) != j}
 
 
 def auffuellen(S):
@@ -71,13 +125,13 @@ def zusammen(B, A, D, loesung=None, vergeben=()):
     loesung, vergeben = loesung or {}, set(vergeben)
     B = auffuellen(B)
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
-    # Neue Nummern aus den Dateien zuerst übernehmen, sonst stünde jede Leitung doppelt da
-    L = lambda S: {**S['kabel'], **S['rohre']}
-    um = {z['alt']: i for i, z in L(D).items() if z['alt'] and z['alt'] not in L(D) and z['alt'] in {**L(A), **L(B)} and i not in {**L(A), **L(B)}}
+    # Neue Nummern aus den Dateien zuerst übernehmen, sonst stünde alles doppelt da
+    L = lambda S: {i: z for t in MIT_ALT for i, z in S[t].items()}
+    um = umbenannt(A, B, D)
     if um: umbenennen(A, um); umbenennen(B, um)
-    for i in um.values():  # die alte Nummer selbst ist keine Änderung, über die jemand entscheiden muss
+    for i in {*um.values()} & {*L(D)}:  # die alte Nummer selbst ist keine Änderung, über die jemand entscheiden muss
         for S in (A, B):
-            for t in ('kabel', 'rohre'):
+            for t in MIT_ALT:
                 if i in S[t]: S[t][i]['alt'] = L(D)[i]['alt']
     A0 = {t: dict(A[t]) for t in TABELLEN}
     for S in (A, B, D): vergeben |= {*L(S), *(z['alt'] for z in L(S).values())}
@@ -90,7 +144,7 @@ def zusammen(B, A, D, loesung=None, vergeben=()):
         z = A[t].get(i) or D[t].get(i) or {}
         offen.append({'schluessel': k, 'art': art, 'tabelle': t, 'id': i, 'feld': feld, 'name': z.get('bezeichnung') or z.get('name') or '', 'app': app, 'datei': datei, 'basis': basis})
 
-    def ohne(z): return {k: v for k, v in z.items() if k != 'stromkreis'}  # ergibt sich aus kreise.kabel
+    def ohne(z): return {k: v for k, v in z.items() if k not in ('stromkreis', 'schluessel')}  # stromkreis ergibt sich aus kreise.kabel
 
     # 1. Dieselbe Nummer auf beiden Seiten neu vergeben
     fest = {}
@@ -137,11 +191,14 @@ def zusammen(B, A, D, loesung=None, vergeben=()):
                 continue
             z = {}
             for s in sp:
-                if a[s] == d[s] or a[s] == b.get(s, ''): z[s] = d[s]
+                if s == 'schluessel': z[s] = d[s] or a[s]
+                elif a[s] == d[s] or a[s] == b.get(s, ''): z[s] = d[s]
                 elif d[s] == b.get(s, ''): z[s] = a[s]
                 elif s == 'stromkreis': z[s] = d[s]
                 else: z[s] = a[s] if frage('feld', t, i, s, a[s], d[s], b.get(s, '')) == 'app' else d[s]
             E[t][i] = z
+
+    for (t, i), w in fest.items(): E[t][i] = {**E[t][i], 'schluessel': D[t][i]['schluessel'] or A[t][i]['schluessel']}
 
     # 3. Ein Kabel gehört zu einem Stromkreis. Maßgebend ist kreise.kabel.
     an = {}
@@ -156,7 +213,7 @@ def zusammen(B, A, D, loesung=None, vergeben=()):
     an = {z['kabel']: i for i, z in E['kreise'].items() if z['kabel']}
     for i, z in E['kabel'].items(): E['kabel'][i] = {**z, 'stromkreis': an.get(i, '')}
 
-    anders = lambda S: sorted({i for t in TABELLEN for i in {*E[t], *S[t]} if E[t].get(i) != S[t].get(i)})
+    anders = lambda S: sorted({i for t in TABELLEN for i in {*E[t], *S[t]} if ohne_schluessel(E[t].get(i)) != ohne_schluessel(S[t].get(i))})
     return E, {'aus_datei': anders(A0), 'aus_app': anders(D), 'widersprueche': offen, 'umnummeriert': neu, 'umbenannt': um}
 
 
@@ -219,8 +276,8 @@ def haupt(quelle, ziel, schreiben):
         return dict(B.get(t, {}))
     A = {t: tabelle(t, lambda d: lies(f'daten/{d}.csv')) for t in TABELLEN}
     D = {t: tabelle(t, lambda d: (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t in TABELLEN}
-    E, r = zusammen(B, A, D)
-    if r['umbenannt']: print(len(r['umbenannt']), 'Leitungen der App hatten noch die alte Nummer')
+    E, r = zusammen(B, A, D); E = mit_schluessel(E)
+    if r['umbenannt']: print(len(r['umbenannt']), 'Einträge der App hatten noch die alte ID')
     print('Aus der App übernommen:', ', '.join(r['aus_app']) or 'nichts')
     for w in r['widersprueche']: print(f"Widerspruch {w['schluessel']}: App {w['app']!r}, Repo {w['datei']!r}. Repo bleibt, bitte in der App entscheiden.")
     if schreiben:
@@ -230,7 +287,15 @@ def haupt(quelle, ziel, schreiben):
     return 2 if r['widersprueche'] else 0
 
 
+def schluessel_ergaenzen(ordner):
+    dateien = {t: p for t in MIT_SCHLUESSEL if (p := pathlib.Path(ordner) / f'{TABELLEN[t][0]}.csv').exists()}
+    S = {t: csv_lesen(t, p.read_text(encoding='utf-8')) for t, p in dateien.items()}; neu = mit_schluessel(S)
+    for t, p in dateien.items():
+        if n := sum(not z['schluessel'] for z in S[t].values()): p.write_text(csv_text(t, neu[t].values()), encoding='utf-8'); print(f'{p.name}: {n} ergänzt')
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--schluessel': schluessel_ergaenzen(sys.argv[2]); sys.exit()
     if len(sys.argv) == 3 and sys.argv[1] == '--kennung': print(kennung_von(sys.argv[2])); sys.exit()
     a = [x for x in sys.argv[1:] if x != '--schreiben']
     if len(a) != 2: sys.exit(__doc__)
