@@ -22,7 +22,7 @@ def datenbank():
     CREATE TABLE orte (kuerzel, name); CREATE TABLE lage (objekt, geschoss, x, y, hinweis);
     CREATE TABLE kabel (id, gewerk, bezeichnung, von, nach, typ, adern, querschnitt_mm2, stromkreis, status, offen);
     CREATE TABLE rohre (id, gewerk, bezeichnung, von, nach, material, dn, status, offen);
-    CREATE TABLE kreise (id, bezeichnung); CREATE TABLE geraete (id, bezeichnung);
+    CREATE TABLE kreise (id, verteiler, bezeichnung, ziel, ziel_sicher, geraete, kabel, aussenleiter, status, offen); CREATE TABLE geraete (id, art, bezeichnung, typ, daten, speisung, speisung_sicher, stellung, offen);
     CREATE TABLE wege (nr INTEGER PRIMARY KEY, kabel, daten);
     CREATE TABLE objekte (id, ebene, leitung, name, text, offen, quelle, stand, kasten);
     CREATE TABLE wegstuecke (nr INTEGER PRIMARY KEY, objekt, stand, breite); CREATE TABLE wegpunkte (stueck, folge, x, d, h);
@@ -32,7 +32,8 @@ def datenbank():
       ('W002', 'strom', 'Licht Stube', 'HV', 'Stube', '?', '', '', '', 'Bestand', 'Weg'), ('W003', 'strom', 'Alt', '', '', '', '', '', '', 'entfernt', ''),
       ('W004', 'strom', 'Schuppen', 'HV', 'SV', '', '', '', '', 'Bestand', ''), ('W005', 'netzwerk', 'Funk', 'HV', 'Dach', '', '', '', '', 'geplant', '');
     INSERT INTO rohre VALUES ('TW001', 'wasser', 'Zulauf', 'Straße', 'Uhr', 'PE', '32', 'Bestand', '');
-    INSERT INTO kreise VALUES ('HV-01', 'Herd'); INSERT INTO geraete VALUES ('HV-F1', 'FI');
+    INSERT INTO kreise VALUES ('HV-01', 'HV', 'Herd', 'Küche', 'ja', 'HV-F2 > HV-Q1', 'W001', 'L1', 'Bestand', '');
+    INSERT INTO geraete VALUES ('HV-F1', 'FI', 'FI Haus', '', '40 A, 30 mA', 'Netz', 'ja', '', ''), ('HV-F2', 'LS', 'Herd', '', 'B16', 'HV-F1', 'nein', 'ein', ''), ('HV-Q1', 'Schütz', 'Herd', '', '', '', '', '', ''), ('HV-F3', 'LS', 'Reserve', '', 'B10', 'HV-F3', 'ja', '', '');
     INSERT INTO wege (kabel, daten) VALUES ('W004', '{"kabel":"W004","sicher":"ja","hinweis":"im Rohr","punkte":[["SCH",1,2],["SCH",2,2]]}'), ('W002', '{"kabel":"W002","hinweis":"wohl Decke","punkte":[["EG",4,5],["EG",5,5]]}');
     INSERT INTO objekte VALUES ('herd', 'strom', 'W001', 'x', 'In der Wand', NULL, 'Foto', NULL, NULL), ('weg3', 'strom', 'W003', 'x', '', NULL, '', NULL, NULL),
       ('kanal', 'alt', NULL, 'Alter Kanal', '', NULL, 'Plan', NULL, NULL), ('schacht', 'strom', NULL, 'Schacht', '', NULL, '', 'plan', '[3.5, 4.5, -4, -2, -1, 0]');
@@ -104,6 +105,12 @@ class Test(unittest.TestCase):
         t = self.w('leitung_suchen', suchbegriffe='w001'); self.assertIn('5 Adern 2,5 mm²', t); self.assertIn('HV-01', t); self.assertEqual(len(t.split('\n')), 1)
         self.assertIn('Leitung im Hof', self.w('leitung_suchen', suchbegriffe='Hof')); self.assertNotIn('im Putz', self.w('leitung_suchen', suchbegriffe='Putz'))
 
+    def test_stromkreise(self):
+        for s in ('Küche', 'W001', 'hv-f2', 'Hauptverteiler Herd'):
+            t = self.w('stromkreis_suchen', suchbegriffe=s); self.assertRegex(t, r'HV-01 Herd .*HV-F2 LS Herd, B16, Stellung ein; HV-Q1 .*FI: HV-F1 FI FI Haus, 40 A, 30 mA\. Speisung: HV-F2 < HV-F1 < Netz \(nicht gesichert\)')
+        self.assertRegex(self.w('stromkreis_suchen', suchbegriffe='Was hängt am HV-F1?'), r'^HV-F1 FI .*Dahinter: HV-01 Herd$')
+        self.assertIn('keiner erfasst', self.w('stromkreis_suchen', suchbegriffe='Reserve')); self.assertIn('Kein Stromkreis', self.w('stromkreis_suchen', suchbegriffe='Sauna'))
+
     def test_antwort(self):
         schritte = []
         r = self.frage(ruf('leitungen_in_der_naehe', ort='EG-M01'), text('Der Herd [W001], Wand [EG‑M01].'), verlauf=[{'frage': 'Hallo', 'antwort': 'Guten Tag'}], melden=schritte.append)
@@ -117,6 +124,7 @@ class Test(unittest.TestCase):
     def test_warnungen(self):
         w = lambda *a: ' '.join(self.frage(*a)['warnungen'])
         self.assertIn('nicht: W999, EG-M07', w(ruf('leitung_suchen', suchbegriffe='W001'), text('W999, EG-M07, W001, B16, HEB 240')))
+        self.assertEqual(self.frage(ruf('leitung_suchen', suchbegriffe='W999'), text('W999 ist nicht erfasst.'), frage='Wozu gehört w999?')['warnungen'], [])  # die Nummer kam aus der Frage
         self.assertIn('nicht nachgeschlagen: TW001', w(ruf('leitung_suchen', suchbegriffe='W001'), text('TW001')))
         self.assertIn('Freigabe', w(ruf('leitung_suchen', suchbegriffe='W001'), text('Dort liegen keine Leitungen.')))
         self.assertIn('nichts in den Daten', w(text('Ja.'))); self.assertIn('abgeschnitten', w(text('Ja', stop_reason='max_tokens')))

@@ -284,6 +284,33 @@ class Haus:
                        + (f"Stromkreis {q['stromkreis']}, " if q.get('stromkreis') else '') + f"Weg {'eingezeichnet (nicht eingemessen)' if nr in self.mit_weg else 'UNBEKANNT'}. Offen: {q['offen'] or '-'}. {q['text']}")
         return '\n'.join(aus) or 'Keine Leitung gefunden. Das heißt nicht, dass es keine gibt, erfasst ist nicht alles.'
 
+    def stromkreis_suchen(self, suchbegriffe):
+        G = {g['id']: g for g in self.alle('SELECT * FROM geraete')}; orte = {o['kuerzel']: o['name'] for o in self.alle('SELECT kuerzel, name FROM orte')}
+        K = [{**dict(k), 'ort': orte.get(k['verteiler'], '')} for k in self.alle('SELECT * FROM kreise')]
+        geraet = lambda g: f"{g['id']} {g['art']} {g['bezeichnung']}" + ''.join(f', {x}' for x in (g['daten'], g['typ'], g['stellung'] and 'Stellung ' + g['stellung'], g['offen'] and 'offen: ' + g['offen']) if x)
+
+        def kette(i):
+            weg = []
+            while i in G and i not in weg: weg.append(i); i = G[i]['speisung']
+            return weg, i
+
+        def davor(i):
+            """Speisung bis zum Netz, mit dem ersten FI"""
+            weg, i = kette(i); sicher = all(G[x]['speisung_sicher'] == 'ja' for x in weg)
+            fi = next((x for x in weg if G[x]['art'] in ('FI', 'FI/LS')), '')
+            return f"FI: {geraet(G[fi]) if fi else 'keiner erfasst'}. Speisung: {' < '.join(weg)}{' < ' + i if i and i not in weg else ''}{'' if sicher else ' (nicht gesichert)'}"
+        n = {x for x in re.findall(r'[A-Z0-9]+-?[A-Z]*\d+', suchbegriffe.upper())}; teile = lambda k: [g.strip() for g in re.split(r'[>+]', k['geraete']) if g.strip()]
+        t = [k for k in K if n & {k['id'], k['kabel'], *teile(k)}]; da = [G[x] for x in n if x in G]
+        aus = [f"{geraet(g)}. {davor(g['id'])}. Dahinter: {', '.join(k['id'] + ' ' + k['bezeichnung'] for k in K if teile(k) and g['id'] in kette(teile(k)[0])[0][1:]) or 'kein erfasster Stromkreis'}" for g in da]
+        if not t and not da: t = [k for _, k in _treffer(K, _woerter(suchbegriffe))]
+        for k in t[:20]:
+            g = teile(k)
+            aus.append(f"{k['id']} {k['bezeichnung']} (Verteiler {k['ort'] or k['verteiler']}, {k['status']}), Ziel {k['ziel'] or '?'}{'' if k['ziel_sicher'] == 'ja' else ' (nicht gesichert)'}, Kabel {k['kabel'] or '-'}, Außenleiter {k['aussenleiter'] or '?'}. "
+                       f"Geräte: {'; '.join(geraet(G[x]) if x in G else x for x in g) or 'nicht erfasst'}. {davor(g[0]) if g else ''} Offen: {k['offen'] or '-'}")
+        if len(t) > 20: aus.append('Weitere Treffer: ' + ', '.join(k['id'] for k in t[20:]))
+        if not t and not da: aus = [f"{geraet(g)}. {davor(g['id'])}" for _, g in _treffer(G.values(), _woerter(suchbegriffe))[:14]]
+        return '\n'.join(aus) or 'Kein Stromkreis gefunden. Das heißt nicht, dass es keinen gibt, erfasst ist nicht alles.'
+
     # ---- für das Modell
     def schwaerzen(self, t):
         for a, b in self.haus.get('schwaerzen', []): t = re.sub(a, b, t)
@@ -316,8 +343,9 @@ WERKZEUGE = [
     _w('wand_info', 'Dicke, Baustoff, tragend ja/nein/unbekannt und Beleg einer Wand, dazu die Wandnummer.', raum_oder_nummer='die beiden angrenzenden Räume oder die Wandnummer, z. B. "Küche Wohnzimmer"', geschoss='optional: Geschoss'),
     _w('leitungen_in_der_naehe', 'Strom, Netzwerk, Wasser, Abwasser, Heizung und andere Leitungen in der Nähe einer Wand oder eines Orts, dazu alle Leitungen ohne bekannten Weg, die dort liegen könnten. Vor jeder Antwort zu Bohren, Stemmen, Durchbruch oder Graben aufrufen.', ort='Wandnummer aus wand_info oder ein Ort, z. B. Hauptverteiler', umkreis_m='optional, mindestens 1.5'),
     _w('leitung_suchen', 'Sucht Kabel und Rohre nach Nummer (W001), Raum oder Zweck, mit Ausführung, Enden und Stand.', suchbegriffe='Nummer oder Stichwörter'),
+    _w('stromkreis_suchen', 'Sucht Stromkreise und Geräte in den Verteilern: Sicherung mit Nennstrom, FI davor, Speisung, Ziel und Kabel.', suchbegriffe='Nummer, Verteiler, Raum oder Verbraucher'),
 ]
-SCHRITT = {'archiv_suchen': 'Sucht in den Unterlagen', 'dokument_lesen': 'Liest eine Unterlage', 'bauteile_suchen': 'Sucht in der Statik', 'wand_info': 'Sieht sich die Wand an', 'leitungen_in_der_naehe': 'Prüft Leitungen in der Nähe', 'leitung_suchen': 'Sucht Leitungen'}
+SCHRITT = {'archiv_suchen': 'Sucht in den Unterlagen', 'dokument_lesen': 'Liest eine Unterlage', 'bauteile_suchen': 'Sucht in der Statik', 'wand_info': 'Sieht sich die Wand an', 'leitungen_in_der_naehe': 'Prüft Leitungen in der Nähe', 'leitung_suchen': 'Sucht Leitungen', 'stromkreis_suchen': 'Sucht Stromkreise'}
 
 
 # ---------------------------------------------------------------- Claude
@@ -344,12 +372,12 @@ VERBOTEN = [r'keine leitung(?:en)? (?:vorhanden|in der nähe|betroffen|im weg)',
             r'(?:kannst|können sie|darfst) (?:du )?die wand (?:ohne|bedenkenlos|problemlos)']
 
 
-def _pruefen(antwort, gesehen, nummern):
+def _pruefen(antwort, gesehen, nummern, frage=''):
     """Quellen aus der Antwort und Warnungen dazu. Verdächtig ist jede unbekannte Nummer, die wie eine bekannte aussieht."""
     t = re.sub('[\u2010-\u2015\u2212]', '-', antwort)  # geschützte Bindestriche
     form = lambda n: re.sub(r'\d', '9', n); formen = {form(n) for n in nummern}
     genannt = list(dict.fromkeys(re.findall(r'(?<![\w-])[A-ZÄÖÜ0-9]+(?:[-/][A-ZÄÖÜ0-9]+)*(?![\w-])', t)))
-    falsch = [n for n in genannt if n not in nummern and form(n) in formen]
+    falsch = [n for n in genannt if n not in nummern and form(n) in formen and n not in frage.upper()]
     ungelesen = [n for n in genannt if n in nummern and n not in gesehen]
     w = []
     if falsch: w.append('Diese Nummern gibt es in den Daten nicht: ' + ', '.join(falsch))
@@ -390,7 +418,7 @@ def antworten(frage, verlauf, pfad, schluessel, modell=MODELL, melden=None):
         if a['stop_reason'] == 'refusal': raise ChatFehler('Claude hat diese Frage abgelehnt. Bitte anders formulieren.')
         if not t: raise ChatFehler('Es kam keine Antwort zustande. Bitte die Frage enger stellen.')
         nummern = h.nummern(); alles = '\n'.join([*ergebnisse, frage, *(v['antwort'] for v in verlauf or [])])
-        quellen, warnungen = _pruefen(t, {n for n in nummern if re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', alles)}, nummern)
+        quellen, warnungen = _pruefen(t, {n for n in nummern if re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', alles)}, nummern, frage)
         if not ergebnisse: warnungen.append('Für diese Antwort wurde nichts in den Daten nachgeschlagen.')
         if a['stop_reason'] == 'max_tokens': warnungen.append('Die Antwort ist abgeschnitten.')
     return {'antwort': t, 'quellen': quellen, 'warnungen': warnungen, 'modell': modell, 'kosten': round(kosten, 4) if preis else None, 'sekunden': round(time.monotonic() - start, 1)}
