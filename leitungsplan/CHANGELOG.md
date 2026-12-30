@@ -7,6 +7,7 @@
 - Racks, Geräte und Ports lassen sich in der App anlegen und ändern, IDs vergibt sie selbst.
 - Netzwerkkabel haben ein Etikett je Ende. Der Code öffnet beim Scannen in der App den Netzwerkweg.
 - Neue, freiwillige Abschnitte `racks`, `netzgeraete` und `ports` in `daten.json`. Dateien ohne sie funktionieren weiter und lassen vorhandene Einträge in Ruhe.
+- Behoben: Leitungen mit bekanntem Verlauf fehlten im Hausplan, wenn ein Ende keinen Platz im Plan hat.
 
 ## 0.10.1
 
