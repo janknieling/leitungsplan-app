@@ -1,10 +1,10 @@
 """Aufruf: python3 -m unittest discover leitungsplan/tests"""
-import csv, http.client, io, json, os, pathlib, sqlite3, subprocess, sys, tempfile, threading, unittest, zipfile
+import csv, http.client, io, json, os, pathlib, sqlite3, subprocess, sys, tempfile, threading, time, unittest, zipfile
 
 T = tempfile.mkdtemp()
 os.environ.update(DATEN=T + '/data', EXPORT=T + '/share', NUR_INGRESS='0')
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import server
+import chat, server
 
 kabel = lambda i, **k: {'id': i, 'bezeichnung': 'Test', 'status': 'Bestand', 'gewerk': 'strom', **k}
 DATEN = {
@@ -186,6 +186,30 @@ class Test(unittest.TestCase):
         server.INGRESS = {'172.30.32.2'}
         try: self.assertEqual(self.ruf('GET', 'daten')[0], 403)
         finally: server.INGRESS = None
+
+    def test_chat(self):
+        o = server.DATEN / 'options.json'; stand = lambda: self.ruf('GET', 'daten')[1]['chat']
+        W = {'art': 'haus-chat', 'version': 1, 'haus': {'anweisung': 'Beispiel'}, 'dokumente': [], 'abschnitte': [], 'bauteile': [], 'waende': []}
+        self.assertIsNone(stand()); self.assertIn('Schlüssel', self.warte(self.ruf('POST', 'chat', {'frage': 'Hallo'})[1]['id'])['fehler'])
+        echt = chat._rufe; chat._rufe = lambda k, b: (gerufen.append((k, b['model'])), {'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': 'Kabel W001'}]})[1]; gerufen = []
+        try:
+            o.write_text(json.dumps({'chat_schluessel': ' geheim ', 'chat_modell': 'claude-opus-5-6'})); self.assertIn('wissen.json', stand()['fehlt'])
+            self.assertEqual(self.ruf('POST', 'wissen', {'wissen': {**W, 'waende': [{}]}})[0], 400); self.assertIn('wissen.json', stand()['fehlt'])
+            self.assertEqual(self.ruf('POST', 'wissen', {'wissen': W})[1]['ok'], 1); self.assertEqual(stand(), {'fehlt': ''}); self.assertNotIn('geheim', json.dumps(self.ruf('GET', 'daten')[1]))
+            with server.schloss: z = self.warte(self.ruf('POST', 'chat', {'frage': 'Was ist W001?', 'verlauf': []})[1]['id'])  # wartet nicht auf andere Anfragen
+            self.assertEqual((z['antwort'], z['quellen'][0]['id'], gerufen), ('Kabel W001', 'W001', [('geheim', 'claude-opus-5-6')]))
+            o.write_text('{}'); self.assertIn('Schlüssel', stand()['fehlt'])
+        finally:
+            chat._rufe = echt; o.unlink(missing_ok=True)
+        self.assertEqual(self.ruf('GET', 'chat/gibtsnicht')[0], 404)
+        self.assertFalse(any('Beispiel' == z or 'anweisung' in z for z in server.exportdateien().values()))
+
+    def warte(self, i):
+        for _ in range(200):
+            z = self.ruf('GET', 'chat/' + i)[1]
+            if z['fertig']: return z
+            time.sleep(.02)
+        self.fail('keine Antwort')
 
     def test_export(self):
         z = zipfile.ZipFile(io.BytesIO(self.ruf('GET', 'export.zip', roh=True)[1]))

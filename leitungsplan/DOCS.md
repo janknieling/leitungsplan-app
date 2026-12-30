@@ -18,8 +18,19 @@ Der Server vergibt sie: `W` Kabel und Erdungsleiter, `TW` Trinkwasser, `AW` Abwa
 | `git_token` | Token mit Schreibrecht nur auf den Inhalt dieses Repos (fine-grained, „Contents: Read and write“) |
 | `git_branch` | Zielbranch, nie `main` oder `master` |
 | `git_ordner` | Ordner im Repo |
+| `chat_schluessel` | API-Schlüssel von Anthropic für den Reiter „Fragen“. Leer: keine Fragen |
+| `chat_modell` | Modell für die Antworten |
 
-Das Token liegt in den Optionen der App und damit auch im Backup. Deshalb das Backup verschlüsseln.
+Token und Schlüssel liegen in den Optionen der App und damit auch im Backup. Deshalb das Backup verschlüsseln.
+
+## Fragen
+
+Der Reiter „Fragen“ braucht zwei Dinge: einen API-Schlüssel aus der [Claude Console](https://platform.claude.com/) in `chat_schluessel` und die Datei `wissen.json`, die du ganz unten auf der Seite einspielst. Nach dem Eintragen des Schlüssels die Seite neu laden.
+
+- An Anthropic gehen die Frage, das laufende Gespräch und die dazu gefundenen Auszüge, sonst nichts. Abgerechnet wird nach Verbrauch, die geschätzten Kosten stehen unter jeder Antwort. Ein Ausgabenlimit setzt du in der Console.
+- Claude kann in den Daten nur suchen und nichts ändern. Kabel, Rohre, Orte und Verläufe liest es aus dem aktuellen Stand der App.
+- Die App prüft die Nummern in der Antwort und warnt, wenn eine nicht existiert oder nicht nachgeschlagen wurde. Ob der Inhalt stimmt, prüfst du an den Quellen.
+- Das Gespräch bleibt im Browser-Tab und wird nicht gespeichert.
 
 ## Backup und Export
 
@@ -73,6 +84,20 @@ Das Kürzel `GS` ist das Grundstück, mit `gebaeude` und `flaechen` statt eines 
 ### leitungen.json
 
 `ebenen` und `objekte`. Ein Objekt hat `id`, `ebene`, `name`, `text`, `quelle`, `label` und `teile`, ein Teil hat `stand`, `geschoss` und Punkte `p` als `[x, d, h]`: `x` längs der Vorderwand, `d` Tiefe ab Vorderwand nach hinten, `h` Höhe. `kabel` verknüpft es mit einer Nummer. `stand` ist `belegt`, `angabe`, `plan`, `angenommen` oder `geplant`. Angenommene Stücke zeichnet der Plan gepunktet, geplante gestrichelt.
+
+### wissen.json
+
+`art` ist `haus-chat`, `version` ist `1`. Beim Einspielen ersetzt die Datei das vorige Wissen ganz.
+
+| Abschnitt | Inhalt |
+|---|---|
+| `haus` | `anweisung` (Beschreibung des Hauses für das Modell). Freiwillig: `geschosse` je Kürzel mit `namen`, `hoehe` `[von, bis]` und `leitung` (angenommene Höhe der Linien aus dem 2D-Plan), `aussen`, `orte`, `hoehe_bezug`, `genauigkeit`, `ueberholte_ebenen`, `schwaerzen` (Paare aus Suchmuster und Ersatz, etwa für Namen) |
+| `dokumente` | Unterlagen mit `id`, `datum`, `art`, `gebaeude`, `inhalt`, `hinweise` |
+| `abschnitte` | Texte dazu: `dok`, `titel`, `textart`, `inhalt`, `text` |
+| `bauteile` | Teile aus der Statik, `dokument` nennt die Unterlage |
+| `waende` | `id`, `geschoss`, `name`, `raum_a`, `raum_b`, `dicke`, `baustoff`, `tragend`, `stand`, `beleg`, `hinweis` und die Lage `x0`, `x1`, `d0`, `d1`, `h0`, `h1` wie in `leitungen.json` |
+
+Alle Spalten stehen am Anfang von `chat.py`.
 
 ## Lizenz
 
