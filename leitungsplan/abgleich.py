@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Abgleich zwischen App und den CSV-Dateien in einem Git-Repo.
+
+Verglichen wird mit dem Stand, den beide zuletzt gemeinsam hatten (basis). Hat nur eine Seite ein Feld
+geändert, gilt diese Änderung. Haben beide es verschieden geändert, ist es ein Widerspruch.
+
+Die App ruft zusammen() auf. Für die Gegenrichtung, Export der App in die CSV-Dateien:
+    python3 abgleich.py <export.zip oder Ordner des Exports> <Ordner der CSV-Dateien> [--schreiben]
+Bei Widersprüchen bleibt dann der Stand im Repo, entschieden wird in der App.
+"""
+import csv, io, json, pathlib, re, sys, zipfile
+
+# Spalten in der Reihenfolge der CSV-Dateien. Erste Spalte ist der Schlüssel.
+TABELLEN = {
+    'orte': ('orte', 'kuerzel name art bemerkung'),
+    'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen'),
+    'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen'),
+    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk'),
+    'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
+    'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
+}
+TABELLEN = {t: (datei, s.split()) for t, (datei, s) in TABELLEN.items()}
+ZAHLEN = {'x', 'y', 'x_schema', 'y_schema'}
+
+
+def zusammen(B, A, D, loesung=None, letzte=None):
+    """B gemeinsamer Stand, A App, D Dateien, je {tabelle: {id: zeile}}. loesung: {schluessel: 'app' | 'datei' | 'neu' | 'offen'}.
+    letzte: höchste je vergebene Nummer je Kürzel, wird fortgeschrieben. Gibt (Ergebnis, Bericht) zurück."""
+    loesung, letzte = loesung or {}, letzte if letzte is not None else {}
+    A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
+    A0 = {t: dict(A[t]) for t in TABELLEN}
+    offen, neu = [], {}
+
+    def frage(art, t, i, feld, app, datei, basis=''):
+        """Entscheidung zum Widerspruch oder None, dann steht er im Bericht"""
+        k = ':'.join(x for x in (t, i, feld) if x)
+        if loesung.get(k) in ('app', 'datei', 'offen') or loesung.get(k) == 'neu' and art == 'nummer': return loesung[k]
+        z = A[t].get(i) or D[t].get(i) or {}
+        offen.append({'schluessel': k, 'art': art, 'tabelle': t, 'id': i, 'feld': feld, 'name': z.get('bezeichnung') or z.get('name') or '', 'app': app, 'datei': datei, 'basis': basis})
+
+    def ohne(z): return {k: v for k, v in z.items() if k != 'stromkreis'}  # ergibt sich aus kreise.kabel
+
+    # 1. Dieselbe Nummer auf beiden Seiten neu vergeben
+    fest = {}
+    for t in ('kabel', 'rohre'):
+        for i in [i for i in A[t] if i in D[t] and i not in B[t]]:
+            if ohne(A[t][i]) == ohne(D[t][i]): continue
+            w = frage('nummer', t, i, '', A[t][i], D[t][i])
+            if w in ('app', 'datei'): fest[t, i] = w
+            elif w == 'neu':
+                k = re.match(r'[A-Z]+', i)[0]
+                n = 1 + max([letzte.get(k, 0)] + [int(x[len(k):]) for s in (A, D, B) for y in ('kabel', 'rohre') for x in s[y] if re.fullmatch(k + r'\d+', x)])
+                letzte[k] = n; j = neu[i] = f'{k}{n:03d}'
+                A[t] = {(j if x == i else x): ({**z, 'id': j} if x == i else z) for x, z in A[t].items()}
+                for x in ('kabel', 'rohre'):
+                    for z in A[x].values():
+                        if z['id'] not in D[x] and z['id'] not in B[x]:
+                            for s in ('von', 'nach'):
+                                if z[s] == i: z[s] = j
+                for z in A['kreise'].values():
+                    if z['kabel'] == i: z['kabel'] = j
+            else:  # noch nicht entschieden: Kabel der App weglassen, samt Verweis darauf
+                del A[t][i]
+                for z in A['kreise'].values():
+                    if z['kabel'] == i: z['kabel'] = B['kreise'].get(z['id'], {}).get('kabel', '')
+
+    # 2. Zeile für Zeile, Reihenfolge wie in den Dateien, Neues aus der App am Ende
+    E = {}
+    for t, (_, sp) in TABELLEN.items():
+        E[t] = {}
+        for i in [*D[t], *(i for i in A[t] if i not in D[t])]:
+            b, a, d = B[t].get(i), A[t].get(i), D[t].get(i)
+            if (t, i) in fest: E[t][i] = a if fest[t, i] == 'app' else d; continue
+            if a is None or d is None:
+                if b is None: E[t][i] = a or d; continue
+                da = a or d  # die andere Seite hat die Zeile gelöscht
+                if ohne(da) == ohne(b): continue
+                if d is None:
+                    if frage('geloescht', t, i, '', a, '', b) != 'datei': E[t][i] = a
+                else: E[t][i] = d
+                continue
+            b = b or {s: None if s in ZAHLEN else '' for s in sp}
+            if t == 'lage':  # eine Position ist nur als Ganzes sinnvoll
+                E[t][i] = d if a == b or a == d else a if d == b else a if frage('feld', t, i, '', a, d, b) == 'app' else d
+                continue
+            z = {}
+            for s in sp:
+                if a[s] == d[s] or a[s] == b.get(s, ''): z[s] = d[s]
+                elif d[s] == b.get(s, ''): z[s] = a[s]
+                elif s == 'stromkreis': z[s] = d[s]
+                else: z[s] = a[s] if frage('feld', t, i, s, a[s], d[s], b.get(s, '')) == 'app' else d[s]
+            E[t][i] = z
+
+    # 3. Ein Kabel gehört zu einem Stromkreis. Maßgebend ist kreise.kabel.
+    an = {}
+    for i, z in E['kreise'].items():
+        if z['kabel']: an.setdefault(z['kabel'], []).append(i)
+    for w, ks in an.items():
+        if len(ks) < 2: continue
+        d = [i for i in ks if D['kreise'].get(i, {}).get('kabel') == w]; a = [i for i in ks if i not in d]
+        if not a or not d: continue
+        weg = d if frage('feld', 'kabel', w, 'stromkreis', ', '.join(a), ', '.join(d)) == 'app' else a
+        for i in weg: E['kreise'][i] = {**E['kreise'][i], 'kabel': ''}
+    an = {z['kabel']: i for i, z in E['kreise'].items() if z['kabel']}
+    for i, z in E['kabel'].items(): E['kabel'][i] = {**z, 'stromkreis': an.get(i, '')}
+
+    anders = lambda S: sorted({i for t in TABELLEN for i in {*E[t], *S[t]} if E[t].get(i) != S[t].get(i)})
+    return E, {'aus_datei': anders(A0), 'aus_app': anders(D), 'widersprueche': offen, 'umnummeriert': neu}
+
+
+# ---------------------------------------------------------------- CSV
+def csv_text(t, zeilen):
+    zahl = lambda v: '' if v is None else f'{v:g}'.replace('.', ',')
+    sp = TABELLEN[t][1]; f = io.StringIO(newline=''); w = csv.writer(f, delimiter=';', lineterminator='\n'); w.writerow(sp)
+    for z in zeilen: w.writerow([zahl(z[s]) if s in ZAHLEN else z[s] for s in sp])
+    return '\ufeff' + f.getvalue()
+
+
+def csv_lesen(t, s):
+    sp = TABELLEN[t][1]
+    return {z[sp[0]]: {k: (float(z[k].replace(',', '.')) if z.get(k) else None) if k in ZAHLEN else (z.get(k) or '').strip() for k in sp}
+            for z in csv.DictReader(io.StringIO(s.lstrip('\ufeff')), delimiter=';')}
+
+
+def haupt(quelle, ziel, schreiben):
+    quelle, ziel = pathlib.Path(quelle), pathlib.Path(ziel)
+    if quelle.is_file():
+        with zipfile.ZipFile(quelle) as z: lies = {n: z.read(n).decode() for n in z.namelist() if n.endswith(('.csv', 'basis.json'))}.get
+    else: lies = lambda n: (quelle / n).read_text(encoding='utf-8')
+    A = {t: csv_lesen(t, lies(f'daten/{d}.csv')) for t, (d, _) in TABELLEN.items()}
+    B = {t: {**{}, **z} for t, z in json.loads(lies('abgleich/basis.json')).items()}
+    D = {t: csv_lesen(t, (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t, (d, _) in TABELLEN.items()}
+    E, r = zusammen(B, A, D)
+    print('Aus der App übernommen:', ', '.join(r['aus_app']) or 'nichts')
+    for w in r['widersprueche']: print(f"Widerspruch {w['schluessel']}: App {w['app']!r}, Repo {w['datei']!r}. Repo bleibt, bitte in der App entscheiden.")
+    if schreiben:
+        for t, (d, _) in TABELLEN.items():
+            if E[t] != D[t]: (ziel / f'{d}.csv').write_text(csv_text(t, E[t].values()), encoding='utf-8')
+    elif r['aus_app']: print('Nur geprüft. Mit --schreiben werden die CSV-Dateien geändert.')
+    return 2 if r['widersprueche'] else 0
+
+
+if __name__ == '__main__':
+    a = [x for x in sys.argv[1:] if x != '--schreiben']
+    if len(a) != 2: sys.exit(__doc__)
+    sys.exit(haupt(*a, '--schreiben' in sys.argv))

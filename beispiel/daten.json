@@ -1,0 +1,202 @@
+{
+ "orte": [
+  {
+   "kuerzel": "HV",
+   "name": "Hauptverteiler",
+   "art": "Verteiler"
+  },
+  {
+   "kuerzel": "UV",
+   "name": "Unterverteiler Schuppen",
+   "art": "Verteiler"
+  },
+  {
+   "kuerzel": "HAK",
+   "name": "Hausanschlusskasten",
+   "art": "Netz"
+  },
+  {
+   "kuerzel": "WU",
+   "name": "Wasseruhr",
+   "art": "Wasser"
+  }
+ ],
+ "geraete": [
+  {
+   "id": "HV-F1",
+   "ort": "HV",
+   "art": "FI",
+   "bezeichnung": "FI Haus",
+   "daten": "40 A, 30 mA",
+   "speisung": "Netz",
+   "speisung_sicher": "ja"
+  },
+  {
+   "id": "HV-F2",
+   "ort": "HV",
+   "platz": "2",
+   "art": "LS",
+   "bezeichnung": "Küche",
+   "daten": "B16",
+   "speisung": "HV-F1",
+   "speisung_sicher": "ja"
+  },
+  {
+   "id": "HV-F3",
+   "ort": "HV",
+   "platz": "3",
+   "art": "LS",
+   "bezeichnung": "Bad",
+   "daten": "B16",
+   "speisung": "HV-F1",
+   "speisung_sicher": "ja"
+  },
+  {
+   "id": "HV-F4",
+   "ort": "HV",
+   "platz": "4",
+   "art": "LS",
+   "bezeichnung": "Reserve",
+   "daten": "B16",
+   "speisung": "HV-F1",
+   "speisung_sicher": "ja"
+  }
+ ],
+ "kreise": [
+  {
+   "id": "HV-02",
+   "verteiler": "HV",
+   "bezeichnung": "Steckdosen Küche",
+   "ziel": "Küche",
+   "geraete": "HV-F2",
+   "kabel": "W002",
+   "status": "Bestand"
+  },
+  {
+   "id": "HV-03",
+   "verteiler": "HV",
+   "bezeichnung": "Licht Bad",
+   "ziel": "Bad",
+   "geraete": "HV-F3",
+   "kabel": "W003",
+   "status": "Bestand"
+  },
+  {
+   "id": "HV-04",
+   "verteiler": "HV",
+   "geraete": "HV-F4",
+   "status": "frei"
+  }
+ ],
+ "kabel": [
+  {
+   "id": "W001",
+   "bezeichnung": "Hauptleitung",
+   "von": "HAK",
+   "nach": "HV",
+   "typ": "NYM-J",
+   "adern": "3",
+   "querschnitt_mm2": "1,5",
+   "stromkreis": "",
+   "status": "Bestand",
+   "gewerk": "strom"
+  },
+  {
+   "id": "W002",
+   "bezeichnung": "Steckdosen Küche",
+   "von": "HV",
+   "nach": "Küche",
+   "typ": "NYM-J",
+   "adern": "3",
+   "querschnitt_mm2": "1,5",
+   "stromkreis": "HV-02",
+   "status": "Bestand",
+   "gewerk": "strom"
+  },
+  {
+   "id": "W003",
+   "bezeichnung": "Licht Bad",
+   "von": "HV",
+   "nach": "Bad",
+   "typ": "NYM-J",
+   "adern": "3",
+   "querschnitt_mm2": "1,5",
+   "stromkreis": "HV-03",
+   "status": "Bestand",
+   "gewerk": "strom"
+  },
+  {
+   "id": "W004",
+   "bezeichnung": "Zuleitung Schuppen",
+   "von": "HV",
+   "nach": "UV",
+   "typ": "NYM-J",
+   "adern": "3",
+   "querschnitt_mm2": "1,5",
+   "stromkreis": "",
+   "status": "geplant",
+   "gewerk": "strom"
+  }
+ ],
+ "rohre": [
+  {
+   "id": "TW001",
+   "gewerk": "wasser",
+   "bezeichnung": "Hausanschluss Wasser",
+   "nach": "WU",
+   "material": "PE-HD",
+   "dn": "32",
+   "status": "Bestand"
+  }
+ ],
+ "lage": [
+  {
+   "objekt": "HV",
+   "geschoss": "EG",
+   "x": 9,
+   "y": 4,
+   "sicher": "ja"
+  },
+  {
+   "objekt": "HAK",
+   "geschoss": "EG",
+   "x": 9,
+   "y": 7,
+   "sicher": "ja"
+  },
+  {
+   "objekt": "WU",
+   "geschoss": "EG",
+   "x": 7,
+   "y": 7,
+   "sicher": "nein",
+   "hinweis": "geschätzt"
+  },
+  {
+   "objekt": "UV",
+   "geschoss": "SCH",
+   "x": 1.5,
+   "y": 0.5,
+   "sicher": "ja"
+  }
+ ],
+ "wege": [
+  {
+   "kabel": "TW001",
+   "nach": "WU",
+   "punkte": [
+    [
+     "GS",
+     7,
+     12
+    ],
+    [
+     "GS",
+     7,
+     8
+    ]
+   ],
+   "sicher": "nein"
+  }
+ ]
+}

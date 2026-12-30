@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.DS_Store
+
+# Eigene Hausdaten gehören nicht in dieses Repo
+daten.json
+grundriss.json
+leitungen.json
+haus-im-zeitverlauf.html
+*.csv
+*.zip
+*.sqlite
+!/beispiel/*.json

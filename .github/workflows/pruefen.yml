@@ -1,0 +1,51 @@
+name: Prüfen
+
+# Servertests und Probebau, wie Home Assistant die App selbst baut. Es wird nichts veröffentlicht.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: pruefen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    # Öffentliches Repo: nur Runner von GitHub, nie einen eigenen. Dort liefe sonst fremder Code aus Pull Requests.
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-24.04-arm, arch: aarch64}
+          - {runner: ubuntu-latest, arch: amd64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Container bauen
+        run: docker build --build-arg BUILD_ARCH=${{ matrix.arch }} --build-arg BUILD_VERSION=test -t leitungsplan leitungsplan
+      - name: Servertests
+        run: tar -c leitungsplan | docker run -i --rm leitungsplan sh -c 'mkdir /probe && cd /probe && tar -x && python -m unittest discover leitungsplan/tests'
+      - name: Container starten und Beispiel einspielen
+        run: |
+          docker run -d --name lp -p 8099:8099 -e NUR_INGRESS=0 leitungsplan
+          python3 - <<'PY'
+          import json, time, urllib.request
+          U = 'http://127.0.0.1:8099/'
+          def hole(p, b=None):
+              r = urllib.request.Request(U + p, json.dumps(b).encode() if b else None, {'Content-Type': 'application/json'})
+              return urllib.request.urlopen(r, timeout=10).read().decode()
+          for i in range(30):
+              try: assert json.loads(hole('api/daten'))['leer']; break
+              except OSError: time.sleep(1)
+          else: raise SystemExit('Server antwortet nicht')
+          hole('api/import', {n: json.load(open(f'beispiel/{n}.json')) for n in ('daten', 'grundriss')})
+          assert len(json.loads(hole('api/daten'))['kabel']) == 4
+          assert '<title>Leitungsplan' in hole('')
+          PY
+      - name: Protokoll
+        if: always()
+        run: docker logs lp

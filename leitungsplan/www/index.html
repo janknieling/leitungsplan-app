@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Leitungsplan</title>
+<meta name="claude:search" content="Interaktiver Leitungsplan eines Hauses: Grundrisse aller Geschosse mit Strom, Netzwerk, Wasser, Abwasser und Erdung zum Umschalten, Liste aller Leitungen und Stromkreise, Suche nach Kabel- oder Stromkreis-ID mit Scan des Etiketts, Formular für neue Leitungen. Gelber Kopf, weiße Zeichenfläche, farbige Leitungen. Auch: Stromübersicht, Kabelverzeichnis, CMDB, Stromkreisplan.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:500;font-display:swap;src:url(fonts/barlow-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:700;font-display:swap;src:url(fonts/barlow-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14171a);--ink:light-dark(#14171a,#f1f3f4);--sub:light-dark(#545c64,#a9b1b8);--line:light-dark(#d3d7da,#383e44);--soft:light-dark(#f2f4f5,#1e2226);--wall:light-dark(#23282d,#c9ced2);--room:light-dark(#fff,#1b1f23);--hot:light-dark(#d94400,#ff7a3c);--sel:light-dark(#0b50c8,#76a9ff);--yel:#ffd500;--strom:var(--hot)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,Arial,sans-serif;overflow-x:clip}
+header{background:var(--yel);color:#14171a;color-scheme:light;padding:20px max(3vw,16px) 0}
+header>div{max-width:1400px;margin:auto}
+.top{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+h1{font:700 38px/1.05 "Barlow Semi Condensed",Barlow,Arial,sans-serif;margin:0}
+h2{font:700 24px/1.15 "Barlow Semi Condensed",Barlow,Arial,sans-serif;margin:0 0 4px}
+h3{font-size:16px;margin:20px 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+#sf{flex:1 1 320px;position:relative;display:flex;gap:8px}
+input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:4px;background:var(--bg)}
+#q{border:2px solid #14171a;background:#fff;color:#14171a;font-size:18px}
+button{min-height:44px;padding:8px 16px;border:1.5px solid var(--ink);border-radius:4px;background:none;cursor:pointer;font-weight:500}
+#scan{white-space:nowrap;min-width:max-content}
+button.main{background:var(--ink);color:var(--bg)}
+header button{border-color:#14171a}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+#hits{position:absolute;z-index:9;top:50px;left:0;right:0;background:#fff;color:#14171a;border:2px solid #14171a;border-radius:4px;max-height:360px;overflow:auto}
+#hits button{display:flex;gap:12px;width:100%;border:0;border-radius:0;text-align:left;font-weight:400;border-bottom:1px solid #d3d7da}
+#hits button:hover,#hits button:focus{background:#fff3b0}
+#hits p{padding:12px;margin:0}
+nav{display:flex;gap:4px;margin-top:16px}
+nav button{border:0;border-radius:4px 4px 0 0;padding:10px 18px;font-weight:600}
+nav button[aria-selected=true]{background:var(--b0,#fff);color:#14171a}
+main{max-width:1400px;margin:auto;padding:20px max(3vw,16px) 56px}
+main>section[hidden],[hidden]{display:none!important}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:32px;align-items:start}
+aside{border-left:1px solid var(--line);padding-left:28px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar button{padding:8px 14px}.bar button[aria-pressed=true],.on{background:var(--ink);color:var(--bg)}
+.scroll{overflow-x:auto}
+.sw{display:inline-block;width:22px;height:5px;border-radius:2px;margin-inline-end:8px;vertical-align:middle}#layers button[aria-pressed=false]{color:var(--sub);border-color:var(--line)}#layers button[aria-pressed=false] .sw{opacity:.35}#layers button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
+#map.set{cursor:crosshair}
+#vf{display:block;width:100%;height:max(560px,calc(100dvh - 128px));border:0}
+#v-verlauf{margin:-20px calc(50% - 50vw) -56px}
+main:has(#v-verlauf:not([hidden])) #exp{display:none}
+#map{display:block;width:100%;height:auto;font-family:Barlow,Arial,sans-serif;user-select:none}
+#map .n,#map .c{cursor:pointer}#map.edit .n{cursor:grab;touch-action:none}
+.note{color:var(--sub);font-size:14px}
+.id{display:inline-block;font:700 15px/1.2 "Barlow Semi Condensed",Barlow,Arial,sans-serif;background:var(--yel);color:#14171a;padding:3px 7px;border-radius:3px;white-space:nowrap}
+button.id{min-height:0;border:0}button.id:hover{background:#ffe766}
+dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:5px 12px;margin:12px 0}dt{color:var(--sub)}dd{margin:0;overflow-wrap:break-word}
+ol.way{list-style:none;margin:8px 0;padding:0}ol.way li{position:relative;padding:0 0 12px 24px}
+ol.way li::before{content:"";position:absolute;left:5px;top:8px;width:9px;height:9px;background:var(--hot);border-radius:50%}
+ol.way li::after{content:"";position:absolute;left:8.5px;top:17px;bottom:-8px;border-left:2px solid var(--hot)}
+ol.way li.un::after{border-left-style:dashed}ol.way li:last-child::after{display:none}
+.lab{display:flex;align-items:center;gap:10px;width:254px;height:127px;background:#fff;color:#000;border:1px solid #9aa1a7;border-radius:5px;padding:12px;font:13px/1.25 Arial,sans-serif}
+.lab b{display:block;font-size:26px;line-height:1.1}.lab svg{width:98px;height:98px;flex:none}.lab div{flex:1}
+.list{display:flex;flex-direction:column;gap:6px}.list>div{display:flex;gap:10px;align-items:baseline}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;color:var(--sub);font-weight:500}
+th,td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}tbody tr{cursor:pointer}tbody tr:hover,tr.sel{background:var(--soft)}
+.fil{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:12px}.bar>#n-w{max-width:340px}
+form{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+form label{grid-column:span 2;font-weight:500}form label.w3{grid-column:span 3}form label.w6{grid-column:1/-1}
+form input,form select,form textarea{margin-top:4px;font-weight:400}
+form>div{grid-column:1/-1}
+fieldset{border:1px solid var(--line);border-radius:4px;margin:0 0 12px;padding:8px 14px}fieldset label{display:flex;gap:10px;align-items:center;padding:6px 0;font-weight:400}form fieldset input{width:18px;height:18px;min-height:0;padding:0;flex:none;margin:0}
+pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
+.big{font:700 34px/1.1 "Barlow Semi Condensed",Barlow,Arial,sans-serif}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:4px;z-index:20;max-width:90vw}
+@media(max-width:920px){.two{grid-template-columns:minmax(0,1fr)}aside{border-left:0;padding:0;border-top:2px solid var(--ink);padding-top:16px}[data-v=kreise] aside.has{order:-1;border-top:0;border-bottom:2px solid var(--ink);padding:0 0 20px}}
+@media(max-width:760px){h1{font-size:32px}nav{gap:2px;overflow-x:auto}nav button{flex:none;padding:10px 7px;font-size:15px;white-space:nowrap}#map:not(.neb){min-width:600px}form label,form label.w3{grid-column:span 3}.fil{grid-template-columns:1fr 1fr}.fil input{grid-column:1/-1}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--sub)}.stack td:empty{display:none}}
+</style></head><body>
+<header><div>
+<div class="top"><h1>Leitungsplan</h1>
+<div id="sf"><input id="q" type="search" autocomplete="off" placeholder="ID oder Name, z. B. W015 oder HV-12" aria-label="ID oder Name suchen"><button id="scan" type="button">Etikett scannen</button><input id="foto" type="file" accept="image/*" capture="environment" hidden><div id="hits" hidden></div></div></div>
+<nav role="tablist"><button role="tab" id="t-plan" data-v="plan">Hausplan</button><button role="tab" id="t-leitungen" data-v="leitungen">Leitungen</button><button role="tab" id="t-kreise" data-v="kreise">Stromkreise</button><button role="tab" id="t-neu" data-v="neu">Neu anlegen</button><button role="tab" id="t-verlauf" data-v="verlauf" hidden>Zeitverlauf</button></nav>
+</div></header>
+<main>
+<div class="two" id="wrap">
+<div>
+<form id="imp" hidden><div><h2 id="i-h">Daten einspielen</h2><p><span id="i-t">Die Datenbank ist noch leer.</span> Wähle <b>daten.json</b> und <b>grundriss.json</b> zusammen aus. Für das 3D-Modell nimm <b>haus-im-zeitverlauf.html</b> und <b>leitungen.json</b> dazu, sie gehen auch allein.</p></div><label class="w6">Dateien<input id="i-f" type="file" accept=".json,.html" multiple></label><div id="i-r"></div><div class="bar"><button class="main" id="i-b">Daten einspielen</button><button type="button" id="i-x" hidden>Abbrechen</button><span id="i-e" role="alert"></span></div></form>
+<section id="v-plan">
+<div class="bar" id="floors"></div>
+<div class="bar" id="layers" role="group" aria-label="Leitungsarten ein- und ausblenden"></div>
+<div class="scroll"><svg id="map" role="img" aria-label="Grundriss mit Verteilern, Anschlüssen und Leitungen"></svg></div>
+<div class="bar" style="margin-top:12px"><button id="edit" type="button" aria-pressed="false">Positionen ändern</button><span class="note" id="maphint"></span></div>
+<p class="note" id="mapsrc"></p>
+</section>
+<section id="v-leitungen" hidden>
+<div class="fil"><input id="l-t" type="search" placeholder="Liste filtern" aria-label="Liste filtern"><select id="l-g" aria-label="Leitungsart"></select><select id="l-s" aria-label="Stand"><option value="">Jeder Stand</option><option>Bestand</option><option>geplant</option><option>Reserve</option><option value="offen">mit offenen Punkten</option><option value="neu">hier neu angelegt</option><option value="entfernt">entfernt</option></select></div>
+<p class="note" id="lcnt"></p>
+<table class="stack"><thead><tr><th>ID</th><th>Art</th><th>Bezeichnung</th><th>Von</th><th>Nach</th><th>Ausführung</th><th>Stand</th></tr></thead><tbody id="lrows"></tbody></table>
+</section>
+<section id="v-kreise" hidden>
+<div class="fil"><input id="f-t" type="search" placeholder="Liste filtern" aria-label="Liste filtern"><select id="f-v" aria-label="Verteiler"></select><select id="f-s" aria-label="Stand"></select></div>
+<p class="note" id="cnt"></p>
+<table class="stack"><thead><tr><th>ID</th><th>Bezeichnung</th><th>Ziel</th><th>Schutz</th><th>FI davor</th><th>Außenleiter</th><th>Kabel</th><th>Stand</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section id="v-neu" hidden>
+<h2 id="nt">Neuer Stromkreis</h2><p class="note">Die IDs werden automatisch vergeben. Was du noch nicht weißt, lässt du leer.</p>
+<div class="bar"><label for="n-w">Was legst du an?</label><select id="n-w"></select></div>
+<form id="lform" novalidate hidden>
+<label class="w6">Bezeichnung<input id="m-b" maxlength="60"></label>
+<label class="w3">Von<input id="m-v" list="orte" maxlength="60" placeholder="Kürzel aus dem Plan oder Text"></label><label class="w3">Nach<input id="m-n" list="orte" maxlength="60" placeholder="Kürzel aus dem Plan oder Text"></label><datalist id="orte"></datalist>
+<label><span id="m-tl">Typ</span><input id="m-t" list="mtypen" maxlength="30"></label><datalist id="mtypen"></datalist>
+<label data-k="k">Adern<input id="m-ad" maxlength="8"></label><label data-k="k">Querschnitt in mm²<input id="m-q" inputmode="decimal" maxlength="5"></label>
+<label data-k="r"><span id="m-dnl"></span><input id="m-dn" maxlength="20"></label><label data-k="a">Gefälle in %<input id="m-g" inputmode="decimal" maxlength="5"></label>
+<label>Länge in m<input id="m-m" inputmode="decimal" maxlength="6"></label><label data-k="k">Außendurchmesser in mm<input id="m-d" inputmode="decimal" maxlength="5"></label><label>Stand<select id="m-s"><option>geplant</option><option>Bestand</option><option>Reserve</option><option>umlegen</option></select></label>
+<label class="w6">Offene Punkte<textarea id="m-o" rows="2" maxlength="400"></textarea></label>
+<div class="bar"><button class="main" id="lsave">Leitung anlegen</button><button type="button" id="lclr">Eingaben leeren</button><span id="lerr" role="alert"></span></div>
+</form>
+<form id="form" novalidate>
+<label class="w3">Verteiler<select id="n-v"></select></label><label class="w3">Platz<select id="n-p"></select></label>
+<label class="w3">Bezeichnung<input id="n-b" maxlength="60" placeholder="Steckdosen Werkstatt"></label><label class="w3">Ziel, Raum oder Gerät<input id="n-z" maxlength="60" placeholder="Keller, Werkbank"></label>
+<label>Automat<select id="n-a"><option value="">offen</option><option>B6</option><option>B10</option><option>B13</option><option selected>B16</option><option>B20</option><option>B25</option><option>B32</option><option>C10</option><option>C16</option><option>C20</option><option>C25</option><option>C32</option></select></label>
+<label>Netz<select id="n-n"><option value="1">einphasig, 230 V</option><option value="3">Drehstrom, 400 V</option></select></label>
+<label>Außenleiter<select id="n-l"><option value="">offen</option><option>L1</option><option>L2</option><option>L3</option></select></label>
+<label>Kabeltyp<input id="n-t" list="typen" maxlength="30"><datalist id="typen"><option>NYM-J<option>NYY-J<option>YSLY-OZ<option>YSLY-JZ<option>H07V-K<option>H07RN-F</datalist></label>
+<label>Adern<input id="n-ad" inputmode="numeric" maxlength="5"></label><label>Querschnitt in mm²<select id="n-q"><option value="">offen</option><option>0,75</option><option>1,5</option><option>2,5</option><option>4</option><option>6</option><option>10</option><option>16</option></select></label>
+<label>Länge in m<input id="n-m" inputmode="decimal" maxlength="6"></label><label>Außendurchmesser in mm<input id="n-d" inputmode="decimal" maxlength="5"></label><label>Stand<select id="n-s"><option>geplant</option><option>Bestand</option><option>Reserve</option></select></label>
+<label class="w6">Offene Punkte<textarea id="n-o" rows="2" maxlength="400"></textarea></label>
+<div class="bar"><button class="main" id="save">Stromkreis anlegen</button><button type="button" id="clr">Eingaben leeren</button><span id="err" role="alert"></span></div>
+</form>
+<h3 id="dh">Hier angelegt, noch nicht im Repo</h3><div id="drafts" class="list"></div>
+</section>
+</div>
+<aside id="side" aria-live="polite"></aside>
+</div><section id="v-verlauf" hidden><iframe id="vf" title="Haus im Zeitverlauf, 3D-Modell"></iframe></section><p id="exp" class="note" style="margin-top:32px" hidden><a href="api/export.zip" download>Alle Daten als ZIP herunterladen</a> · <a href="#" id="neuein">Mit neuen Dateien abgleichen</a><br><span id="exs"></span></p></main><div id="msg" role="status" hidden></div>
+<script src="lib/qrcode.js"></script>
+<script src="lib/jsqr.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),norm=s=>String(s).toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g,'');
+const idb=(id,t)=>`<button type="button" class="id" data-go="${esc(id)}">${esc(t||id)}</button>`;
+let IM3D=new Set();const V3='verlauf/haus-im-zeitverlauf.html',VS=['plan','leitungen','kreise','neu','verlauf'];let D,GEO,view='plan',floor='ALLE',sel='',edit=false,scanMsg='',ed='';
+const Z={drafts:{},pos:{},notes:{}},COL={drafts:'entwuerfe',pos:'lage',notes:'notizen'};
+let db=null,ready=false,tm;
+const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('msg').hidden=true,4200)};
+
+/* Speicher: Artefakt-Datenbank, sonst nur dieser Browser. In der Home-Assistant-App (SRV) ist der Server die Quelle. */
+let SRV=false;
+const api=async(a,b)=>{const r=await fetch('api/'+a,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{cache:'no-store'});let j=null;try{j=await r.json()}catch{}if(!r.ok)throw Error(j?.fehler||'Server antwortet nicht');return j};
+const store={
+ async open(){
+  if(SRV){ready=true;paint();return}
+  try{db=await window.claude?.use?.('db')||null}catch{db=null}
+  if(!db){try{Object.assign(Z,JSON.parse(localStorage.strom||'{}'))}catch{}ready=true;paint();return}
+  let n=0;for(const k in COL)db.collection(COL[k]).onSnapshot(s=>{Z[k]={};s.docs.forEach(d=>Z[k][d.id]=d.data());if(!s.metadata?.fromCache&&++n>=3)ready=true;paint(true)},()=>say('Gespeicherte Eingaben konnten nicht geladen werden.'));
+  setTimeout(()=>{if(!ready)say('Die gespeicherten Eingaben laden noch.')},10000)},
+ async put(k,id,v){if(SRV){const e=k==='pos'?await api('lage',{objekt:id,...v}):k==='notes'?await api('notiz',{id,text:v.text}):v.kreis?await api('stromkreis',v):await api('leitung',{...(v.kabel||v.rohr),id:led||''});await this.neu();return e.id||id}
+  if(db)await db.doc(COL[k]+'/'+id).set(v);else{Z[k][id]=v;this.local()}},
+ async neu(){laden(await api('daten'));Z.pos={};paint(true)},
+ async del(k,id){if(SRV){await api(k==='notes'?'notiz':'entfernen',{id,text:''});return this.neu()}
+  if(db)await db.doc(COL[k]+'/'+id).delete();else{delete Z[k][id];this.local()}},
+ local(){try{localStorage.strom=JSON.stringify(Z)}catch{}paint(true)}};
+const tryDo=async(f,ok)=>{try{const e=await f();ok&&say(typeof ok==='function'?ok(e):ok);return e||true}catch(e){say('Nicht gespeichert: '+(e?.message||e));return false}};
+
+/* Daten */
+const M={};
+const kreise=()=>[...D.kreise,...Object.values(Z.drafts).map(d=>d.kreis&&({...d.kreis,neu:1,stufen:[],geraete:''})).filter(Boolean)];
+/* Leitungsarten und Filter stehen in arten.json, der Server liest dieselbe Datei */
+const GW={},ROHR={},AR={},FN={};let weg=false,an=new Set(),setz='',led=''; /* an leer heißt Alles */
+function artenLaden(a){for(const x of a.arten){AR[x.id]=x;GW[x.id]=x.name;if(x.tabelle==='rohre')ROHR[x.id]=x.kuerzel;document.documentElement.style.setProperty('--'+x.id,`light-dark(${x.farbe})`)}for(const x of a.filter)FN[x.id]=x.name;
+ $('n-w').innerHTML='<option value="strom">Stromkreis mit Kabel</option>'+a.arten.map(x=>`<option value="${x.id==='strom'?'kabel':x.id}">${esc(x.auswahl)}</option>`).join('');
+ try{const g=JSON.parse(localStorage.leitFilter||'[]');if(Array.isArray(g))an=new Set(g.filter(x=>FN[x]))}catch{}}
+const inFilter=g=>!an.size||AR[g].filter.some(x=>an.has(x));
+const sw=g=>`<span class="sw" style="background:var(--${g})"></span>`;
+const frei=k=>k.status==='frei'&&!Z.drafts[k.id];
+const alleKreise=()=>{const m=new Map();for(const k of kreise())m.set(k.id,k);return[...m.values()]};
+const K=id=>alleKreise().find(k=>k.id===id),W=id=>M.kabel[id]||Object.values(Z.drafts).map(d=>d.kabel).find(w=>w?.id===id),G=id=>M.geraete[id],O=id=>M.orte[id];
+const R=id=>M.rohre[id]||Z.drafts[id]?.rohr,L=id=>W(id)||R(id),gew=w=>w?.gewerk||'strom';
+const alleL=()=>[...D.kabel,...D.rohre].filter(w=>w.status!=='entfernt'||weg).concat(...Object.values(Z.drafts).map(d=>{const w=d.kabel||d.rohr;return w&&{...w,neu:1}}).filter(w=>w&&!M.kabel[w.id]&&!M.rohre[w.id]));
+const wege=()=>[...D.wege.filter(w=>L(w.kabel)&&L(w.kabel).status!=='entfernt'),...alleL().filter(w=>w.status!=='entfernt'&&!D.wege.some(x=>x.kabel===w.id)&&w.von!==w.nach&&M.lage[w.von]&&M.lage[w.nach]).map(w=>({kabel:w.id,von:w.von,nach:w.nach,sicher:'nein',versatz:.3,hinweis:'Gerade Verbindung, Weg noch nicht festgelegt'}))];
+const da=o=>!o||pos(o).x!=null;
+const aussen=w=>[w.von,w.nach].some(x=>x&&M.lage[x]&&(pos(x).geschoss==='GS'||auf(pos(x).geschoss)))||!!w.punkte?.some(q=>q[0]==='GS')||!!w.teile?.some(t=>t.geschoss==='GS'||auf(t.geschoss));
+const artAn=o=>{const a=O(o)?.art;return a&&Object.values(AR).find(x=>x.ortsart===a)?.id||0};
+const pos=o=>({...M.lage[o],...(Z.pos[o]?{x:Z.pos[o].x,y:Z.pos[o].y,x_schema:null,y_schema:null,geschoss:Z.pos[o].geschoss,sicher:'ja',eigen:1}:{})});
+const kinds=()=>[...alleKreise().map(k=>({id:k.id,a:'Stromkreis',t:k.bezeichnung,z:k.ziel})),...alleL().map(w=>({id:w.id,a:GW[gew(w)],t:w.bezeichnung,z:w.nach})),...D.orte.map(o=>({id:o.kuerzel,a:o.art,t:o.name,z:''})),...D.geraete.map(g=>({id:g.id,a:g.art,t:g.bezeichnung,z:g.typ}))].filter(x=>x.id);
+function find(q){const n=norm(q);if(!n)return[];const w=/^W?(\d{1,3})$/.exec(n),wid=w&&'W'+w[1].padStart(3,'0'),l=q.trim().toLowerCase();
+ return kinds().map(x=>{const i=norm(x.id);let p=i===n?0:x.id===wid?1:i.startsWith(n)?2:`${x.t} ${x.z}`.toLowerCase().includes(l)?3:i.includes(n)?4:9;return{...x,p}}).filter(x=>x.p<9).sort((a,b)=>a.p-b.p)}
+function chain(g){const r=[];let x=g,s=new Set;while(G(x)&&!s.has(x)){s.add(x);r.unshift({g:G(x),un:G(x).speisung_sicher!=='ja',weiter:G(x).speisung});x=G(x).speisung}return r}
+const hinter=g=>D.kreise.filter(k=>k.stufen[0]?.some(x=>chain(x).some(c=>c.g.id===g))||k.stufen.flat().includes(g));
+const zuleitung=o=>D.wege.filter(w=>gew(L(w.kabel))==='strom'&&w.nach===o&&o!==PL.haupt);
+
+/* Plan */
+/* Was nur zu einem bestimmten Haus gehört, steht unter "plan" in grundriss.json (DOCS.md). Ohne Angabe wird es aus den Umrissen abgeleitet. */
+let PL,LV;
+function planLaden(g){const h=g.geschosse.filter(x=>x.umriss&&!x.auf).map(x=>x.kuerzel).reverse(),G=k=>g.geschosse.find(x=>x.kuerzel===k),P=h.flatMap(k=>G(k).umriss),gr=(p,i)=>[Math.min(...p.map(q=>q[i])),Math.max(...p.map(q=>q[i]))],mx=gr(P,0),my=gr(P,1),s=h.map(k=>G(k).schacht).find(Boolean),w=G('GS')?.gebaeude?.find(b=>!b.geschoss),
+  hof=g.plan?.hof||[mx[0]-5,my[0]-5,mx[1]+5,my[1]+5];
+ PL={haus:h,haupt:'HV',hof,hoftext:[(hof[0]+hof[2])/2,hof[3]-2],schacht:s?[s[0],s[1]+s[3]/2]:[(mx[0]+mx[1])/2,(my[0]+my[1])/2],mitte:(mx[0]+mx[1])/2,tiefe:my[1],ueber:{},schild:{},ausschnitt:{},raeume:{},zuleitung_ohne:[],ohne_neu:[],name:w&&[(mx[0]+mx[1])/2,(my[0]+my[1])/2,w.name],...g.plan};
+ LV=Object.fromEntries(g.geschosse.map(x=>[x.kuerzel,Math.max(0,PL.haus.indexOf(x.kuerzel))]));LV.GS=0;
+ const bild=p=>{const x=gr(p,0),y=gr(p,1);return[x[0],y[0],x[1]-x[0],y[1]-y[0]].map(Math.round)},rand=(b,l,o,r,u)=>[b[0]-l,b[1]-o,b[2]+l+r,b[3]+o+u];
+ PL.gesamt||=rand(bild([...PL.haus.flatMap(k=>G(k).umriss.map(q=>iso(k,...q))),...[[0,1],[2,1],[2,3],[0,3]].map(i=>iso(PL.haus[0],PL.hof[i[0]],PL.hof[i[1]]))]),200,40,20,20);
+ for(const x of g.geschosse)PL.ausschnitt[x.kuerzel]||=x.umriss?rand(bild(x.umriss.map(q=>flat(0,...q))),60,50,60,50):rand(bild([...(x.gebaeude||[]),...(x.flaechen||[])].flatMap(b=>b.p).map(q=>flat(0,...q))),60,60,60,60)}
+const S=30,GAP=6.1,A=[.9,-.13,.4,.42];
+const iso=(g,x,y)=>[(A[0]*x+A[2]*y)*S,(A[1]*x+A[3]*y-LV[g]*GAP)*S],flat=(g,x,y)=>[x*S,y*S];
+const auf=g=>GEO.find(x=>x.kuerzel===g)?.auf; /* Nebengebäude: eigener Ursprung auf dem Grundstück */
+const pt=(o,all)=>{const p=pos(o),u=auf(p.geschoss);return all&&(u||p.geschoss==='GS')&&p.x_schema!=null&&!imHof([['GS',(u?.[0]||0)+p.x,(u?.[1]||0)+p.y]])?['GS',p.x_schema,p.y_schema]:u?['GS',u[0]+p.x,u[1]+p.y]:[p.geschoss,p.x,p.y]};
+function route(w,all){if(!w.von||!w.nach)return[...(w.von?[pt(w.von,all)]:[]),...w.punkte,...(w.nach?[pt(w.nach,all)]:[])];
+ const a=pt(w.von,all),b=pt(w.nach,all),v=w.versatz||0,sx=PL.schacht[0]+(w.schacht||0)*.3,sy=PL.schacht[1],u=PL.ueber[w.ueber]||{};
+ if(w.punkte)return[a,...w.punkte,b];
+ if(u.aussen){const[ax,ay]=u.aussen,g=w.ueber;return[a,['GS',ax,a[2]],['GS',ax,ay],[g,ax,ay],[g,sx,ay],[g,sx,sy],[b[0],sx,sy],[b[0],sx,b[2]],b]}
+ if(u.flur!=null){const y=u.flur,g=w.ueber;return[a,[g,a[1],a[2]],[g,a[1],y],[g,b[1],y],['GS',b[1],y],b]}
+ if(w.schacht!=null)return[a,[a[0],sx,a[2]],[a[0],sx,sy],[b[0],sx,sy],[b[0],sx,b[2]],b];
+ if(LV[a[0]]!==LV[b[0]])return[a,[b[0],a[1]+v,a[2]],[b[0],a[1]+v,b[2]],b];
+ return Math.abs(a[2]-b[2])<.6?[a,[a[0],a[1],a[2]+v],[b[0],b[1],a[2]+v],b]:[a,[a[0],a[1]+v,a[2]],[b[0],a[1]+v,b[2]+v],[b[0],b[1],b[2]+v],b]}
+/* Verlauf aus den gemeinsamen Wegdaten. Züge: [{st,p:[[Geschoss,x,y,h]]}], Koordinaten des Grundstücks. Fehlt zwischen Weg und Ort ein Stück, wird es ergänzt und als angenommen gezeichnet. */
+function zuege(w,all){const z=w.teile.map(t=>({st:t.stand,g:t.geschoss,p:t.p.map(q=>[t.geschoss,...q])})),gl=(a,b)=>a&&b&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3];
+ const A0=z[0].p[0],B0=z.at(-1).p.at(-1),ab=(o,q)=>{const e=pt(o,all);return Math.hypot(e[1]-q[1],e[2]-q[2])},v=w.von&&O(w.von)?w.von:'',n=w.nach&&O(w.nach)?w.nach:'';
+ const vor=v&&n?ab(v,A0)+ab(n,B0)<=ab(v,B0)+ab(n,A0):v?ab(v,A0)<=ab(v,B0):ab(n||'',B0)<=ab(n||'',A0);
+ if(all)for(let i=z.length-1;i>0;i--)if(gl(z[i-1].p.at(-1),z[i].p[0]))z[i].p.unshift(z[i-1].p.at(-1));
+ for(const[o,q]of[[v,vor?A0:B0],[n,vor?B0:A0]])if(o){const e=pt(o,all);if(ab(o,q)>.25||all&&LV[e[0]]!==LV[q[0]])z.push({st:'angenommen',g:e[0]==='GS'?pos(o).geschoss:e[0],an:1,p:[e,[e[0],q[1],q[2],q[3]],...(all?[q]:[])]})}
+ return z}
+const imHof=p=>p.every(q=>q[1]>PL.hof[0]&&q[1]<PL.hof[2]&&q[2]>PL.hof[1]&&q[2]<PL.hof[3]); /* passt aufs Grundstück im Bild Ganzes Haus */
+const poly=p=>p.map(q=>q.join()).join(' ');
+function floorSvg(g,all,hot){const r=x=>`<rect x="${x[0]}" y="${x[1]}" width="${x[2]}" height="${x[3]}"/>`;
+ let o=`<polygon points="${poly(g.umriss)}" fill="var(--${g.leer?'soft':'room'})" stroke="var(--${g.leer?'sub':'wall'})" stroke-width=".05" ${g.leer?'stroke-dasharray=".3 .2"':''}/>`;
+ o+=g.flaechen.map(f=>`<polygon points="${poly(f.p)}" fill="var(--soft)" stroke="var(--sub)" stroke-width=".05" stroke-dasharray=".25 .15"/><text x="${f.t?.[0]??f.p[0][0]/2+f.p[2][0]/2}" y="${f.t?.[1]??f.p[0][1]/2+f.p[2][1]/2}" class="r">${esc(f.name)}</text>`).join('');
+ o+=g.raeume.map(f=>`<polygon points="${poly(f.p)}" fill="${f.name===hot?'var(--yel)':'var(--room)'}"/>`).join('');
+ o+=`<g fill="var(--wall)">${g.waende.map(r).join('')}</g><g fill="var(--room)" stroke="var(--wall)" stroke-width=".04">${g.fenster.map(r).join('')}</g>`+g.linien.map(l=>`<polyline points="${poly(l)}" stroke="var(--wall)" stroke-width=".12" fill="none"/>`).join('');
+ const s=g.schacht;if(s)o+=`<rect x="${s[0]}" y="${s[1]}" width="${s[2]}" height="${s[3]}" fill="var(--sub)"/>`;
+ o+=g.raeume.map(f=>`<text x="${f.t[0]}" y="${f.t[1]}" class="r" style="font-size:${Math.min(g.auf?.42:.62,(Math.max(...f.p.map(q=>q[0]))-Math.min(...f.p.map(q=>q[0])))/f.name.length/.56).toFixed(2)}px${f.name===hot?';fill:#14171a':''}">${esc(f.name)}</text>`).join('');
+ o+=(g.texte||[]).map(t=>`<text x="${t.x}" y="${t.y}" class="r" style="font-size:.34px">${esc(t.t)}</text>`).join('');
+ if(g.teil)o+=`<polyline points="${poly(g.teil)}" stroke="var(--sub)" stroke-width=".06" stroke-dasharray=".3 .2"/>`;
+ if(g.leer)o+=`<text x="${PL.mitte}" y="${PL.schacht[1]}" class="r">Grundriss fehlt</text>`;
+ return o}
+function gsSvg(g){return g.flaechen.map(f=>`<polygon points="${poly(f.p)}" fill="var(--soft)" stroke="var(--sub)" stroke-width=".12"/>`).join('')+g.gebaeude.map(b=>`<g ${b.geschoss?`class="c" data-floor="${b.geschoss}"`:''}><polygon points="${poly(b.p)}" fill="var(--room)" stroke="var(--wall)" stroke-width=".25"/>${b.geschoss?`<text x="${(b.p[0][0]+b.p[2][0])/2}" y="${Math.min(...b.p.map(q=>q[1]))-.5}" class="r" style="font-size:1.1px">${esc(b.name)}</text>`:''}</g>`).join('')+g.flaechen.map(f=>`<text x="${f.t[0]}" y="${f.t[1]}" class="r" style="font-size:1.1px">Flurstück ${esc(f.name)}</text>`).join('')+g.texte.map(t=>`<text x="${t.x}" y="${t.y}" class="r" style="font-size:1.1px">${esc(t.t)}</text>`).join('')+(g.sonden||[]).map(b=>`<g><title>${esc(b.name)}, Lage ±0,5 m</title><circle cx="${b.x}" cy="${b.y}" r="${b.r}" fill="none" stroke="var(--sub)" stroke-width=".1" stroke-dasharray=".25 .15"/><circle cx="${b.x}" cy="${b.y}" r=".18" fill="var(--ink)"/><text x="${b.t[0]}" y="${b.t[1]}" class="r" style="font-size:.9px">${esc(b.name)}</text></g>`).join('')+(PL.name?`<text x="${PL.name[0]}" y="${PL.name[1]}" class="r" style="font-size:1.2px">${esc(PL.name[2])}</text>`:'')}
+function focus(){/* Auswahl -> Kabel, Verteiler, Raum */
+ const f={w:new Set,o:'',raum:'',fl:''};if(!sel)return f;let v='';const k=K(sel)||K(W(sel)?.stromkreis),eigen=L(sel);
+ if(O(sel))v=sel;else if(k){v=k.verteiler;const z=k.ziel,ist=(o)=>pos(o).x!=null&&M.lage[o];
+  if(M.lage[z])f.o2=z;const m=PL.raeume[v];
+  if(m){const n=m.namen?.[z]||z,r=GEO.filter(g=>m.geschosse.includes(g.kuerzel)).flatMap(g=>g.raeume.map(r=>[g.kuerzel,r.name])).filter(r=>m.beginnt?z?.startsWith(r[1]):r[1]===n&&(!m.nur||m.nur.includes(n))).sort((a,b)=>b[1].length-a[1].length)[0]||(m.beginnt?[m.geschosse[0],'']:0);if(r)[f.fl,f.raum]=r}}
+ else if(G(sel))v=G(sel).ort;
+ if(eigen&&!k){const e=[eigen.von,eigen.nach].filter(x=>O(x)&&da(x));if(e[0]){f.fl||=pos(e[0]).geschoss;f.o=v=e[0];f.o2=e[1]}}
+ wege().forEach(w=>{if(w.kabel===sel||w.kabel===k?.kabel)f.w.add(w.kabel);if(w.kabel===sel&&(w.punkte||w.teile)&&!w.nach)f.fl=w.teile?.[0].geschoss||w.punkte[0][0]});if(v&&v!==PL.haupt&&!f.w.size)zuleitung(v).filter(w=>!PL.zuleitung_ohne.includes(w.kabel)).forEach(w=>f.w.add(w.kabel));
+ f.o=v;return f}
+function drawMap(){
+ const all=floor==='ALLE',gs=floor==='GS',neb=auf(floor),P=all?iso:flat,F=focus();let o='',vb;const boxes=[];
+ if(all){for(const k of PL.haus){const g=GEO.find(x=>x.kuerzel===k),[e,f]=iso(k,0,0);
+   if(k===PL.haus[0])o+=`<g transform="matrix(${A.map(a=>a*S)},${e},${f})"><polygon points="${[[0,1],[2,1],[2,3],[0,3]].map(i=>i.map(j=>PL.hof[j]).join()).join(' ')}" fill="var(--soft)"/><text x="${PL.hoftext[0]}" y="${PL.hoftext[1]}" class="r" style="font-size:.8px">Grundstück, schematisch</text></g>`;
+   o+=`<g opacity="${F.o&&F.fl&&F.fl!==k&&pos(F.o).geschoss!==k?.45:1}" transform="matrix(${A.map(a=>a*S)},${e},${f})">${floorSvg(g,true,F.fl===k?F.raum:'')}</g>`;
+   const[sy,m]=PL.schild[k]||[PL.schacht[1],190],q=iso(k,0,sy);o+=`<g class="c" data-floor="${k}"><rect x="${q[0]-m-2}" y="${q[1]-24}" width="146" height="50" fill="transparent"/><text x="${q[0]-m}" y="${q[1]}" font-weight="700" font-size="22" fill="var(--ink)">${esc(g.name)}</text><text x="${q[0]-m}" y="${q[1]+19}" font-size="15" fill="var(--sub)">${esc(g.sub)}</text></g>`}
+  vb=PL.gesamt}
+ else{const g=GEO.find(x=>x.kuerzel===floor);o+=`<g transform="scale(${S})">${gs?gsSvg(g):floorSvg(g,false,F.fl===floor?F.raum:'')}</g>`;vb=PL.ausschnitt[floor]}
+ const Q=all?1:gs?1.75:neb?.5:.72,lines=[],clamp=(p)=>[Math.max(vb[0]+34*Q,Math.min(vb[0]+vb[2]-34*Q,p[0])),Math.max(vb[1]+18*Q,Math.min(vb[1]+vb[3]-18*Q,p[1]))];
+ const shown=[];
+ const sicht=w=>{const g=gew(L(w.kabel));return inFilter(g)||an.has('vers')&&aussen(w)||F.w.has(w.kabel)||F.w.size&&g===gew(L([...F.w][0]))},ve=new Set(an.has('vers')?wege().filter(aussen).flatMap(w=>[w.von,w.nach]):[]);
+ const im={};for(const w of wege()){const c=L(w.kabel);if(!sicht(w)||!da(w.von)||!da(w.nach))continue;const aus=aussen(w),T3=w.teile&&zuege(w,all);
+  if(T3&&(!all||T3.every(t=>imHof(t.p)))){const unten=t=>t.g==='GS'&&t.p.every(q=>q[3]<-1.2),z=T3.filter(t=>all||(gs?aus:t.g===floor||t.g==='GS'&&(neb&&GEO.find(x=>x.auf?.join()===neb.join()).kuerzel===floor||floor===PL.haus[0]&&unten(t)))).map(t=>({st:t.st,p:t.p.map(q=>all?P(q[0],q[1],q[2]):P(floor,q[1]-(neb?.[0]||0),q[2]-(neb?.[1]||0)))})).filter(t=>(t.auf=t.p.every(q=>q.join()===t.p[0].join()),1)&&t.p.some(q=>q[0]>=vb[0]&&q[0]<=vb[0]+vb[2]&&q[1]>=vb[1]&&q[1]<=vb[1]+vb[3]));
+   const lang=z.filter(t=>!t.auf);if(lang.length)z.splice(0,z.length,...lang);else if(z.length){z.length=1;shown.push({w,c,z,p:[z[0].p[0],[z[0].p[0][0]+70*Q,z[0].p[0][1]]],hot:F.w.has(w.kabel)});continue} /* geht hier nur senkrecht durch: Punkt */
+   if(z.length){const l=t=>t.p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-t.p[i][0],q[1]-t.p[i][1]),0);shown.push({w,c,z,p:z.reduce((a,b)=>l(b)>l(a)?b:a).p,hot:F.w.has(w.kabel)})}continue}
+  let r=route(w,all),ends=[];
+  if(neb){const e=[w.von,w.nach].find(x=>x&&pos(x).geschoss===floor);if(!e)continue;const q=pos(e),i=im[e]=(im[e]??-1)+1,ex=(neb[0]>PL.mitte?vb[0]:vb[0]+vb[2])/S,yv=q.y+i*.8;r=w.punkte?r.map(z=>[floor,z[1]-neb[0],z[2]-neb[1]]):[[floor,ex,yv],[floor,q.x,yv],[floor,q.x,q.y]]}
+  else if(gs){if(!aus)continue}
+  else if(!all){ends=r.map((p,i)=>p[0]===floor||(aus&&floor===PL.haus[0]&&p[0]==='GS'));if(ends.filter(Boolean).length<2)continue;r=r.filter((p,i)=>ends[i])}
+  let p=r.map(q=>P(...q));if(!all&&!gs){const v=p.map(clamp);if(w.punkte&&v.every((q,j)=>q.join()!==p[j].join()))continue;const i=v.findIndex((q,j)=>q.join()!==p[j].join());p=w.punkte&&i>0?v.slice(0,i+1):v}if(p.length<2)continue;shown.push({w,c,p,z:T3&&[{st:w.teile.every(t=>t.stand==='angenommen')?'angenommen':c?.status==='geplant'?'geplant':'',p}],hot:F.w.has(w.kabel)})}
+ const dim=F.w.size>0;
+ for(const s of shown){o+=`<g class="c" data-go="${s.w.kabel}" opacity="${dim&&!s.hot?.28:1}">`;for(const t of s.z||[{st:s.c?.status==='geplant'?'geplant':'',p:s.p}]){if(t.auf){o+=`<circle cx="${t.p[0][0]}" cy="${t.p[0][1]}" r="${(s.hot?9:6)*Q}" fill="var(--${gew(s.c)})"/>`;continue}const d=t.p.map(q=>q.map(n=>n.toFixed(1)).join()).join(' ');o+=`<polyline points="${d}" fill="none" stroke="transparent" stroke-width="${16*Q}"/><polyline points="${d}" fill="none" stroke="var(--${gew(s.c)})" stroke-width="${(s.hot?6:2.6)*Q}" stroke-linejoin="round" ${{geplant:`stroke-dasharray="${9*Q} ${6*Q}"`,angenommen:`stroke-dasharray="${2.5*Q} ${4*Q}"`}[t.st]||''}/>`}o+='</g>'}
+ const nodes=D.lage.filter(l=>l.objekt).map(l=>({o:l.objekt,p:pos(l.objekt)})).filter(n=>n.p.x!=null&&(!artAn(n.o)||inFilter(artAn(n.o))||ve.has(n.o)||n.o===sel||n.o===F.o||n.o===F.o2)).filter(n=>all||n.p.geschoss===floor||gs&&(n.o===PL.haupt||auf(n.p.geschoss)));
+ let no='';
+ for(const n of nodes){const q=P(...(neb?[floor,n.p.x,n.p.y]:pt(n.o,all))),t=n.o,wd=(t.length*11+20)*Q,h=30*Q,on=n.o===F.o||n.o===F.o2||n.o===sel,q0=[...q],stoss=()=>boxes.some(c=>q[0]-wd/2<c[0]+c[2]&&c[0]<q[0]+wd/2&&q[1]-h/2<c[1]+c[3]&&c[1]<q[1]+h/2);
+  if(!edit)for(const d of[[0,-1],[0,1],[-1,0],[1,0],[0,-2],[0,2]]){if(!stoss())break;q[0]=q0[0]+d[0]*(wd+3*Q);q[1]=q0[1]+d[1]*(h+3*Q)}
+  if(q[0]!==q0[0]||q[1]!==q0[1])no+=`<path d="M${q0}L${q}" stroke="var(--ink)" stroke-width="${1.5*Q}"/><circle cx="${q0[0]}" cy="${q0[1]}" r="${4*Q}" fill="var(--ink)"/>`;
+  boxes.push([q[0]-wd/2,q[1]-h/2,wd,h]);const ra=artAn(n.o)?`var(--${artAn(n.o)})`:'var(--ink)';
+  no+=`<g class="n" tabindex="0" role="button" aria-label="${esc(O(n.o)?.name)}" data-go="${esc(n.o)}" data-o="${esc(n.o)}"><title>${esc(O(n.o)?.name)}</title><rect x="${q[0]-wd/2}" y="${q[1]-h/2}" width="${wd}" height="${h}" rx="${4*Q}" fill="${on?'var(--sel)':n.p.sicher==='ja'?ra:'var(--bg)'}" stroke="${on?'var(--sel)':ra}" stroke-width="${2.2*Q}" ${n.p.sicher==='ja'?'':`stroke-dasharray="${5*Q} ${3*Q}"`}/><text x="${q[0]}" y="${q[1]+6*Q}" text-anchor="middle" font-weight="700" font-size="${18*Q}" fill="${on||n.p.sicher==='ja'?'var(--bg)':'var(--ink)'}">${esc(t)}</text></g>`}
+ const hit=b=>b[0]<vb[0]||b[1]<vb[1]||b[0]+b[2]>vb[0]+vb[2]||b[1]+b[3]>vb[1]+vb[3]||boxes.some(c=>b[0]<c[0]+c[2]+3&&c[0]<b[0]+b[2]+3&&b[1]<c[1]+c[3]+3&&c[1]<b[1]+b[3]+3);
+ for(const s of shown){let L=0;const seg=s.p.slice(1).map((q,i)=>{const l=Math.hypot(q[0]-s.p[i][0],q[1]-s.p[i][1]);L+=l;return l}),wd=46*Q,h=21*Q;let b;
+  for(const t of[.62,.7,.5,.78,.4,.86,.3,.92,.2,.1,.55,.66,.74,.46,.35]){let x=t*L,i=0;while(i<seg.length-1&&x>seg[i])x-=seg[i++];const f=seg[i]?x/seg[i]:0,a=s.p[i],e=s.p[i+1],c=[a[0]+(e[0]-a[0])*f,a[1]+(e[1]-a[1])*f];b=[c[0]-wd/2,c[1]-h/2,wd,h];if(!hit(b))break}
+  if(hit(b))for(const d of[-1,1,-2,2]){const m=[b[0]+d*(wd/2+4),b[1],wd,h];if(!hit(m)){b=m;break}}
+  boxes.push(b);o+=`<g class="c" data-go="${s.w.kabel}" opacity="${dim&&!s.hot?.4:1}"><rect x="${b[0]}" y="${b[1]}" width="${wd}" height="${h}" rx="${3*Q}" fill="var(--yel)"/><text x="${b[0]+wd/2}" y="${b[1]+15.5*Q}" text-anchor="middle" font-size="${14.5*Q}" font-weight="700" fill="#14171a">${s.w.kabel}</text></g>`}
+ $('map').setAttribute('viewBox',vb.join(' '));$('map').classList.toggle('edit',edit&&!all);$('map').classList.toggle('set',!!setz&&!all);
+ $('layers').innerHTML=`<button type="button" data-art="alle" aria-pressed="${!an.size}">Alles</button>`+Object.entries(FN).map(([k,n])=>`<button type="button" data-art="${k}" aria-pressed="${an.has(k)}">${GW[k]?sw(k):''}${n}</button>`).join('');$('map').classList.toggle('neb',!!neb);
+ $('map').innerHTML='<style>.r{font-size:'+(neb?.42:.62)+'px;font-weight:500;fill:var(--sub);text-anchor:middle}</style>'+o+no;
+ $('floors').innerHTML=[['ALLE','Ganzes Haus'],...GEO.map(g=>[g.kuerzel,g.name])].map(([k,n])=>`<button type="button" data-floor="${k}" aria-pressed="${k===floor}">${esc(n)}</button>`).join('');
+ $('edit').disabled=!ready;$('edit').setAttribute('aria-pressed',edit);$('edit').textContent=edit?'Fertig':'Positionen ändern';
+ $('maphint').textContent=setz?(all?`Wähle oben ein Geschoss oder das Grundstück für ${setz}.`:`Tippe im Plan auf die Stelle von ${setz}.`):edit?(all?'Wähle oben ein Geschoss, dann ziehst du die Verteiler an ihren Platz.':'Ziehe einen Verteiler an seinen Platz. Das Geschoss änderst du rechts in den Einzelheiten.'):'Gestrichelter Rahmen: Lage nur geschätzt. Leitung gestrichelt: geplant. Gepunktet: Verlauf angenommen. '+(all?'Wege zu Nebengebäuden sind schematisch.':'Rechtwinklige Wege ohne Aufmaß sind schematisch. Punkt: geht senkrecht durch.')+'';
+ $('mapsrc').textContent=all?'':(x=>`${x.leer?x.leer+'. ':''}Quelle: ${x.quelle}`)(GEO.find(g=>g.kuerzel===floor))}
+
+/* Einzelheiten */
+const row=(k,v)=>v?`<dt>${k}</dt><dd>${v}</dd>`:'';
+const T=v=>esc(!v||v==='?'?'':v);
+function qr(t){if(!window.qrcode)return'';const q=qrcode(1,'M');q.addData(t,'Alphanumeric');q.make();const n=q.getModuleCount();let d='';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))d+=`M${x} ${y}h1v1h-1z`;return`<svg viewBox="-1 -1 ${n+2} ${n+2}" shape-rendering="crispEdges" role="img" aria-label="QR-Code ${esc(t)}"><path d="${d}"/></svg>`}
+const label=(id,a,b)=>`<h3>Etikett</h3><div class="lab"><div><b>${esc(id)}</b>${esc(a)}<br>${esc(b)}</div>${qr(id)}</div>`;
+function wayList(k){const g=k.stufen[0]?.[0];let h='';if(g){const c=chain(g),t=c[0];h=(t&&t.weiter!=='Netz'?`<li class="un">Einspeisung noch offen</li>`:'')+c.map((x,i)=>`<li class="${c[i+1]?.un?'un':''}">${idb(x.g.id)} ${esc(x.g.bezeichnung)}${T(x.g.daten)?', '+T(x.g.daten):''}</li>`).join('');h+=k.stufen.slice(1).flat().map(x=>`<li>${idb(x)} ${esc(G(x)?.bezeichnung)}</li>`).join('')}else h=`<li class="un">${idb(k.verteiler)} ${esc(O(k.verteiler)?.name)}${k.neu?'':', Schutzgerät offen'}</li>`;
+ if(k.kabel)h+=`<li>${idb(k.kabel)} ${esc(W(k.kabel)?.typ==='?'?'Kabel':W(k.kabel)?.typ||'Kabel')}</li>`;return h+`<li>${T(k.ziel)||'Ziel offen'}</li>`}
+function kabelTxt(w){if(!w)return'';if(ROHR[w.gewerk])return[T(w.material),T(w.dn)&&(/^\d+$/.test(T(w.dn))?'DN ':'')+T(w.dn),T(w.gefaelle_prozent)&&T(w.gefaelle_prozent)+' % Gefälle'].filter(Boolean).join(', ')||'Material und Maß offen';const q=T(w.querschnitt_mm2);return[T(w.typ),T(w.adern)&&(q?`${T(w.adern)} × ${q} mm²`:`${T(w.adern)} Adern`)].filter(Boolean).join(' ')||(q?`${q} mm², Typ offen`:'Typ und Querschnitt offen')}
+/* Vorhandene Stromkreise und Geräte ändern, nur mit Server */
+let bea=null;
+const BF={kreise:[['bezeichnung','Bezeichnung'],['ziel','Ziel'],['ziel_sicher','Ziel sicher',['ja','nein']],['geraete','Geräte, z. B. HV-F2 > HV-F3'],['kabel','Kabel','dl-w'],['aussenleiter','Außenleiter','dl-a'],['status','Stand',['Bestand','geplant','umlegen','Reserve','frei']],['offen','Offen',0]],
+ geraete:[['bezeichnung','Bezeichnung'],['typ','Typ'],['daten','Daten, z. B. B16'],['feld','Feld'],['reihe','Reihe'],['platz','Platz'],['te','Teilungseinheiten'],['pole','Pole'],['aussenleiter','Außenleiter','dl-a'],['speisung','Speisung aus','dl-g'],['speisung_sicher','Speisung sicher',['ja','nein']],['stellung','Stellung',['','ein','aus','?']],['offen','Offen',0]]};
+const beaBtn=(t,id)=>SRV?`<div class="bar" style="margin-top:14px"><button type="button" data-bea="${t}" data-id="${esc(id)}">Bearbeiten</button></div>`:'';
+function beaForm(){const b=bea,o=(id,a)=>`<datalist id="${id}">${a.map(([v,n])=>`<option value="${esc(v)}">${esc(n||'')}</option>`).join('')}</datalist>`;
+ return`<span class="id">${esc(b.id)}</span><h2>${b.t==='kreise'?'Stromkreis':'Gerät'} bearbeiten</h2><form id="bform">${BF[b.t].map(([k,n,a])=>`<label class="w6">${n}${Array.isArray(a)?`<select data-k="${k}">${[...new Set([...a,b.w[k]])].map(v=>`<option value="${esc(v)}" ${v===b.w[k]?'selected':''}>${esc(v||'nicht angegeben')}</option>`).join('')}</select>`:a===0?`<textarea data-k="${k}" rows="3" maxlength="400">${esc(b.w[k])}</textarea>`:`<input data-k="${k}" value="${esc(b.w[k])}" autocomplete="off" ${a?`list="${a}"`:''}>`}</label>`).join('')}<div class="bar"><button class="main">Änderungen speichern</button><button type="button" id="bx">Abbrechen</button></div><div id="berr" role="alert">${esc(b.f||'')}</div></form>`
+  +o('dl-a',[['L1'],['L2'],['L3'],['L1 L2 L3']])+(b.t==='kreise'?o('dl-w',D.kabel.filter(w=>gew(w)==='strom'&&w.status!=='entfernt'&&(!w.stromkreis||w.stromkreis===b.id)).map(w=>[w.id,w.bezeichnung])):o('dl-g',[['Netz'],...D.geraete.filter(g=>g.id!==b.id).map(g=>[g.id,g.bezeichnung])]))}
+function side(){
+ const s=$('side');s.className=sel?'has':'';let h='';const k=K(sel),w=W(sel),g=G(sel),o=O(sel);
+ if(bea&&(bea.id!==sel||view==='neu'))bea=null;if(bea){if(!$('bform')||$('bform').dataset.id!==sel){s.innerHTML=beaForm();$('bform').dataset.id=sel}return}
+ if(view==='neu'){s.innerHTML=$('n-w').value==='strom'?preview():lpreview();return}
+ if(!sel){const b=D.kreise.filter(k=>k.status==='Bestand').length;
+  const ohne=D.lage.filter(l=>pos(l.objekt).x==null);h=`<h2>${alleL().length} Leitungen, ${D.orte.filter(o=>o.art==='Verteiler').length} Verteiler, ${alleKreise().filter(k=>!frei(k)).length} Stromkreise</h2><p>Tippe im Plan auf einen Verteiler oder eine Leitung, oder gib oben eine ID ein.</p>${ohne.length?`<h3>Noch ohne Platz im Plan</h3><div class="list">${ohne.map(l=>`<div>${idb(l.objekt)}<span>${esc(O(l.objekt).name)}</span></div>`).join('')}</div>`:''}<h3>Verteiler</h3><div class="list">${D.orte.filter(o=>o.art==='Verteiler').map(o=>`<div>${idb(o.kuerzel)}<span>${esc(o.name)}</span></div>`).join('')}</div>${[...new Set(Object.values(AR).map(x=>x.ortsart))].filter(a=>a&&D.orte.some(o=>o.art===a)).map(a=>`<h3>${a}</h3><div class="list">${D.orte.filter(o=>o.art===a).map(o=>`<div>${idb(o.kuerzel)}<span>${esc(o.name)}</span></div>`).join('')}</div>`).join('')}`}
+ else if(o){const p=pos(sel),ks=alleKreise().filter(k=>k.verteiler===sel),z=wege().filter(x=>x.von===sel||x.nach===sel),b=ks.filter(k=>!frei(k)),fr=ks.filter(frei);
+  h=`<span class="id">${esc(sel)}</span><h2>${esc(o.name)}</h2><p>${esc(o.bemerkung)}</p><dl>${row('Lage',p.x==null?'noch offen':esc(GEO.find(x=>x.kuerzel===p.geschoss)?.name))}${row('Genauigkeit',p.eigen?'von dir gesetzt':esc(p.hinweis))}</dl>`;
+  if(p.geschoss&&p.x==null)h+=`<p><button type="button" class="main" id="setzen" ${ready?'':'disabled'}>${setz===sel?'Abbrechen':'Im Plan platzieren'}</button></p>`;
+  if(edit&&p.x!=null)h+=`<label>Geschoss<select id="pg">${GEO.map(x=>`<option value="${x.kuerzel}" ${x.kuerzel===p.geschoss?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>${p.eigen?'<p style="margin-top:10px"><button type="button" id="preset">Zurück auf den Vorschlag</button></p>':''}`;
+  if(z.length)h+=`<h3>Leitungen</h3><div class="list">${z.map(x=>`<div>${idb(x.kabel)}<span>${esc(L(x.kabel).bezeichnung)}, ${kabelTxt(L(x.kabel))}</span></div>`).join('')}</div>`;
+  const gs=o.art==='Verteiler'?[]:D.geraete.filter(x=>x.ort===sel);if(gs.length)h+=`<h3>Geräte</h3><div class="list">${gs.map(x=>`<div>${idb(x.id)}<span>${esc(x.bezeichnung)}</span></div>`).join('')}</div>`;
+  if(b.length)h+=`<h3>${b.length} Stromkreise</h3><div class="list">${b.map(k=>`<div>${idb(k.id)}<span>${esc(k.bezeichnung)}</span></div>`).join('')}</div>`;
+  if(fr.length)h+=`<h3>Freie Plätze</h3><div class="bar">${fr.map(k=>idb(k.id)).join('')}</div>`}
+ else if(k){const g0=G(k.stufen[0]?.[0]),c=W(k.kabel);
+  h=`<span class="id">${esc(k.id)}</span><h2>${esc(k.bezeichnung)}</h2><dl>${row('Ziel',T(k.ziel)||'offen')}${row('Verteiler',idb(k.verteiler)+' '+esc(O(k.verteiler)?.name))}${row('Schutz',k.neu?T(k.schutz)||'offen':g0?[T(g0.daten),T(g0.typ),T(g0.reihe),T(g0.platz)&&'Platz '+T(g0.platz)].filter(Boolean).join(', '):'offen')}${row('Stellung',T(g0?.stellung))}${row('FI davor',k.fi?idb(k.fi):k.neu?'offen':g0?'keiner bekannt':'offen')}${row('Außenleiter',T(k.aussenleiter)||T(g0?.aussenleiter)||'offen')}${row('Kabel',k.kabel?idb(k.kabel)+' '+kabelTxt(c):'offen')}${row('Länge',T(c?.laenge_m)&&T(c.laenge_m)+' m')}${row('Stand',esc(k.status)+(k.neu?', noch nicht im Repo':''))}${row('Offen',T(k.offen))}</dl>${k.neu?'':beaBtn('kreise',k.id)}`;
+  h+=`<h3>Weg vom Hausanschluss</h3><ol class="way">${wayList(k)}</ol>`;if(k.neu)h+=`<div class="bar"><button type="button" data-ed="${esc(k.id)}">Bearbeiten</button><button type="button" data-rm="${esc(k.id)}">Löschen</button></div>`;
+  if(frei(k)&&!PL.ohne_neu.includes(k.verteiler))h+=`<p><button type="button" class="main" data-new="${esc(k.id)}">Stromkreis hier anlegen</button></p>`;
+  if(k.kabel)h+=label(k.kabel,k.id,c?.kurz||k.bezeichnung)}
+ else if(w||R(sel)){const w=L(sel),wg=wege().find(x=>x.kabel===w.id),oder=v=>O(v)?idb(v)+' '+esc(O(v).name):T(v)||'offen',neu=Z.drafts[w.id];
+  h=`<span class="id">${esc(w.id)}</span><h2>${esc(w.bezeichnung)}</h2><dl>${row('Art',sw(gew(w))+GW[gew(w)])}${row('Von',oder(w.von))}${row('Nach',oder(w.nach))}${row(ROHR[w.gewerk]?'Rohr':'Kabel',kabelTxt(w))}${row('Länge',T(w.laenge_m)&&T(w.laenge_m)+' m')}${row('Weg',T(wg?.hinweis))}${row('Stand',esc(w.status)+(neu?', noch nicht im Repo':''))}${row('Etikett',{'klären':'noch nicht freigegeben, erst Enden und Bezeichnung klären',bereit:'kann gedruckt werden'}[w.etikett]||esc(w.etikett))}${row('Offen',T(w.offen))}</dl>${SRV&&w.status!=='entfernt'||neu&&!neu.kreis?`<div class="bar"><button type="button" data-led="${esc(w.id)}">Bearbeiten</button>${SRV&&w.stromkreis?'':`<button type="button" data-rm="${esc(w.id)}">${SRV?'Entfernen':'Löschen'}</button>`}</div>`:''}${label(w.id,w.kurz||w.bezeichnung,'> '+(T(w.nach)||'offen'))}`}
+ else if(g){const ks=hinter(g.id);
+  h=`<span class="id">${esc(g.id)}</span><h2>${esc(g.bezeichnung)}</h2><dl>${row('Art',esc(g.art))}${row('Typ',T(g.typ))}${row('Daten',T(g.daten))}${row('Ort',idb(g.ort)+' '+[g.feld,g.reihe,g.platz&&'Platz '+g.platz].filter(Boolean).map(esc).join(', '))}${row('Außenleiter',T(g.aussenleiter))}${row('Speisung',G(g.speisung)?idb(g.speisung)+(g.speisung_sicher==='ja'?'':' vermutet'):T(g.speisung)||'offen')}${row('Stellung',T(g.stellung))}${row('Offen',T(g.offen))}</dl>${beaBtn('geraete',g.id)}${ks.length?`<h3>${ks.length===1?'Stromkreis':'Stromkreise dahinter'}</h3><div class="list">${ks.map(k=>`<div>${idb(k.id)}<span>${esc(k.bezeichnung)}</span></div>`).join('')}</div>`:''}`}
+ else h=`<h2>Nichts gefunden</h2><p>Die ID ${esc(sel)} gibt es nicht.</p>`;
+ if(IM3D.has(sel))h+=`<p style="margin-top:16px"><button type="button" data-dd="${esc(sel)}">Im 3D-Modell zeigen</button></p>`;
+ if(sel&&(k||w||g||o||R(sel)))h+=`<h3>Notiz</h3><textarea id="note" rows="3" maxlength="800" data-id="${esc(sel)}" aria-label="Notiz" placeholder="Korrektur oder Ergänzung" ${ready?'':'disabled'}>${esc(Z.notes[sel]?.text)}</textarea><p style="margin-top:8px"><button type="button" id="nsave" ${ready?'':'disabled'}>Notiz speichern</button> <button type="button" data-go="">Auswahl aufheben</button></p>`;
+ const n=$('note'),keep=n&&n.dataset.id===sel&&n.value!==n.defaultValue?n.value:null,foc=document.activeElement===n;s.innerHTML=h;if(keep!=null){$('note').value=keep;if(foc)$('note').focus()}}
+
+/* Liste */
+function table(){const t=$('f-t').value.toLowerCase(),v=$('f-v').value,s=$('f-s').value;
+ const a=alleKreise().filter(k=>(!v||k.verteiler===v)&&(s?s==='neu'?k.neu:s==='offen'?k.offen&&k.status!=='frei':k.status===s:k.status!=='frei')&&(!t||`${k.id} ${k.bezeichnung} ${k.ziel} ${k.kabel} ${k.offen}`.toLowerCase().includes(t)));
+ $('cnt').textContent=`${a.length} Einträge`+(!s?', freie Plätze ausgeblendet':'');
+ $('rows').innerHTML=a.map(k=>{const g=G(k.stufen[0]?.[0]);return`<tr data-go="${esc(k.id)}" class="${k.id===sel?'sel':''}"><td data-l="ID">${idb(k.id)}</td><td data-l="Bezeichnung">${esc(k.bezeichnung)}</td><td data-l="Ziel">${T(k.ziel)||'offen'}</td><td data-l="Schutz">${k.neu?T(k.schutz)||'offen':g?T(g.daten):'offen'}</td><td data-l="FI davor">${k.fi?esc(k.fi):g?'keiner bekannt':'offen'}</td><td data-l="Außenleiter">${T(k.aussenleiter)||T(g?.aussenleiter)||'offen'}</td><td data-l="Kabel">${esc(k.kabel)||'offen'}</td><td data-l="Stand">${esc(k.status)}${k.neu?', neu':''}</td></tr>`}).join('')}
+
+function ltable(){const t=$('l-t').value.toLowerCase(),g=$('l-g').value,s=$('l-s').value,nm=v=>O(v)?`${esc(v)}, ${esc(O(v).name)}`:T(v)||'offen';
+ weg=s==='entfernt';const vs=new Set(g==='vers'?wege().filter(aussen).map(w=>w.kabel):[]);const a=alleL().filter(w=>(!g||(g==='vers'?vs.has(w.id):AR[gew(w)].filter.includes(g)))&&(!s||(s==='neu'?w.neu:s==='offen'?w.offen:w.status===s))&&(!t||`${w.id} ${w.bezeichnung} ${w.von} ${w.nach} ${O(w.von)?.name||''} ${O(w.nach)?.name||''} ${w.typ||w.material} ${w.offen}`.toLowerCase().includes(t)));
+ weg=false;$('lcnt').textContent=`${a.length} Leitungen`;
+ $('lrows').innerHTML=a.map(w=>`<tr data-go="${esc(w.id)}" class="${w.id===sel?'sel':''}"><td data-l="ID">${idb(w.id)}</td><td data-l="Art">${sw(gew(w))}${GW[gew(w)]}</td><td data-l="Bezeichnung">${esc(w.bezeichnung)}</td><td data-l="Von">${nm(w.von)}</td><td data-l="Nach">${nm(w.nach)}</td><td data-l="Ausführung">${kabelTxt(w)}</td><td data-l="Stand">${esc(w.status)}${w.neu?', neu':''}</td></tr>`).join('')}
+
+/* Neue Leitung ohne Stromkreis: Netzwerk, Erdung, Wasser, Abwasser */
+const LF=['m-b','m-v','m-n','m-t','m-ad','m-q','m-dn','m-g','m-m','m-d','m-s','m-o'];
+const nextR=g=>ROHR[g]+String(1+Math.max(0,...D.rohre.concat(alleL()).filter(w=>w.gewerk===g).map(w=>+w.id.slice(2)))).padStart(3,'0');
+const ort=v=>D.orte.find(o=>o.kuerzel.toLowerCase()===v.toLowerCase())?.kuerzel||v;
+const lart=()=>$('n-w').value==='kabel'?'strom':$('n-w').value;
+const felder=w=>{const v=x=>x&&x!=='?'?x:'';return{'n-w':gew(w)==='strom'?'kabel':gew(w),'m-b':w.bezeichnung,'m-v':v(w.von),'m-n':v(w.nach),'m-t':v(w.typ??w.material),'m-ad':v(w.adern),'m-q':v(w.querschnitt_mm2),'m-dn':v(w.dn),'m-g':v(w.gefaelle_prozent),'m-m':v(w.laenge_m),'m-d':v(w.aussen_mm),'m-s':w.status,'m-o':w.offen}};
+function lbuild(){const g=lart(),f={'n-w':$('n-w').value},ex=SRV&&led&&L(led);LF.forEach(i=>f[i]=$(i).value.trim());const alt=led&&Z.drafts[led],gl=ex||alt&&gew(alt.kabel||alt.rohr)===g,von=ort(f['m-v']),nach=ort(f['m-n']);
+ const b={id:gl?led:ROHR[g]?nextR(g):nextW(),gewerk:g,bezeichnung:f['m-b'],kurz:ex?.kurz||'',von:von||'?',nach:nach||'?',laenge_m:f['m-m'],status:f['m-s'],etikett:ex?.etikett||(von&&nach&&f['m-b'].length<=22?'bereit':'klären'),etikett_am:ex?.etikett_am||'',beleg:'J',offen:f['m-o']};
+ return ROHR[g]?{rohr:{...b,material:f['m-t']||'?',dn:f['m-dn']||'?',gefaelle_prozent:AR[g].gefaelle?f['m-g']||'?':'',archiv:''},felder:f}:{kabel:{...b,typ:f['m-t']||'?',adern:f['m-ad']||'?',querschnitt_mm2:f['m-q']||'?',aussen_mm:f['m-d'],stromkreis:''},felder:f}}
+const KSP=['id','bezeichnung','kurz','von','nach','typ','adern','querschnitt_mm2','laenge_m','aussen_mm','stromkreis','status','etikett','etikett_am','beleg','offen','gewerk'],RSP=['id','gewerk','bezeichnung','kurz','von','nach','material','dn','gefaelle_prozent','laenge_m','status','etikett','etikett_am','beleg','offen','archiv'];
+const cq=v=>/[;"\n]/.test(v??'')?'"'+String(v).replace(/"/g,'""').replace(/\n/g,' ')+'"':v??'';
+const lcsv=b=>b.rohr?'rohre.csv\n'+RSP.map(c=>cq(b.rohr[c])).join(';'):'kabel.csv\n'+KSP.map(c=>cq(b.kabel[c])).join(';');
+function lpreview(){const b=lbuild(),w=b.kabel||b.rohr,plan=M.lage[w.von]&&M.lage[w.nach]&&w.von!==w.nach;
+ let h=`<h2>So wird sie angelegt</h2><dl>${row('ID',`<span class="id">${esc(w.id)}</span>`)}${row('Art',sw(w.gewerk)+GW[w.gewerk])}${row('Ausführung',kabelTxt(w))}${row('Im Plan',plan?'gerade Verbindung zwischen beiden Enden, bis der Weg feststeht':'erscheint, wenn beide Enden Kürzel aus dem Plan sind')}</dl>`;
+ const l=num(b.felder['m-m']),s=num(b.felder['m-g']);if(b.rohr&&l>0&&s>0)h+=`<h3>Höhenunterschied</h3><p class="big">${(l*s).toFixed(1).replace('.',',')} cm</p><p class="note">${esc(b.felder['m-m'])} m bei ${esc(b.felder['m-g'])} % Gefälle.</p>`;
+ return h+label(w.id,w.bezeichnung||'Bezeichnung','> '+(T(w.nach)||'offen'))+(SRV?'':`<h3>Zeile für die CMDB</h3><pre>${esc(lcsv(b))}</pre><button type="button" id="copy">Zeile kopieren</button>`)}
+function art(){const g=lart(),st=$('n-w').value==='strom';$('n-w').disabled=SRV&&!!led;$('form').hidden=!st;$('lform').hidden=st;if(st)return;const k=ROHR[g]?'r':'k';document.querySelectorAll('#lform [data-k]').forEach(x=>x.hidden=!(x.dataset.k===k||x.dataset.k==='a'&&AR[g].gefaelle));
+ $('m-tl').textContent=ROHR[g]?'Material':'Typ';$('mtypen').innerHTML=AR[g].typen.map(x=>`<option value="${esc(x)}">`).join('');$('m-b').placeholder=AR[g].beispiel;$('m-dnl').textContent=AR[g].mass||'';
+ $('nt').textContent=led?led+' bearbeiten':AR[g].neu;$('lsave').textContent=led?'Änderungen speichern':'Leitung anlegen';$('lsave').disabled=!ready}
+const lkeep=()=>{try{localStorage.leitForm=JSON.stringify({led,...lbuild().felder})}catch{}};
+const lfill=o=>{if(o['n-w'])$('n-w').value=o['n-w'];LF.forEach(i=>{if(o[i]!=null)$(i).value=o[i]})};
+
+/* Neu */
+const FI=['n-v','n-p','n-b','n-z','n-a','n-n','n-l','n-t','n-ad','n-q','n-m','n-d','n-s','n-o'];
+const num=v=>parseFloat(String(v).replace(',','.'));
+const nextW=()=>'W'+String(1+Math.max(...D.kabel.map(w=>+w.id.slice(1)),...Object.values(Z.drafts).map(d=>+(d.kabel?.id||'W0').slice(1)||0))).padStart(3,'0');
+function places(){const v=$('n-v').value,old=$('n-p').value,ks=alleKreise().filter(k=>k.verteiler===v),fr=D.kreise.filter(k=>k.verteiler===v&&(frei(k)||k.id===ed));let used=ks.map(k=>+k.id.split('-').pop()),n=1;
+ if(v===PL.haupt)n=0;else n=1+Math.max(0,...used,...D.geraete.filter(g=>g.ort===v&&+g.platz).map(g=>+g.platz));
+ const nid=v+'-'+String(n).padStart(2,'0'),eds=ed&&ed.startsWith(v+'-')&&!fr.some(k=>k.id===ed)?[ed]:[];
+ $('n-p').innerHTML=[...eds.map(i=>`<option value="${esc(i)}">${esc(i)}, bisheriger Platz</option>`),...fr.map(k=>`<option value="${esc(k.id)}">${esc(k.id)}, frei, ${esc(G(k.stufen[0]?.[0])?.daten||'')} vorhanden</option>`),...(n?[`<option value="${esc(nid)}">${esc(nid)}, neuer Platz</option>`]:[])].join('')||'<option value="">kein freier Platz bekannt</option>';
+ if([...$('n-p').options].some(x=>x.value===old))$('n-p').value=old}
+function vals(){const o={};FI.forEach(i=>o[i]=$(i).value.trim());return o}
+function build(){const f=vals(),dr=f['n-n']==='3',id=f['n-p'],wid=ed&&Z.drafts[ed]?.kabel?.id||nextW();
+ return{kreis:{id,verteiler:f['n-v'],bezeichnung:f['n-b'],ziel:f['n-z'],schutz:(f['n-a']||'?')+(dr?', 3-polig':''),kabel:wid,aussenleiter:dr?'L1 L2 L3':f['n-l'],ziel_sicher:'ja',status:f['n-s'],beleg:'J',offen:f['n-o']},
+ kabel:{id:wid,bezeichnung:f['n-b'],kurz:'',von:id,nach:f['n-z'],typ:f['n-t']||'?',adern:f['n-ad']||'?',querschnitt_mm2:f['n-q']||'?',laenge_m:f['n-m'],aussen_mm:f['n-d'],stromkreis:id,status:f['n-s'],etikett:f['n-z']?'bereit':'klären',etikett_am:'',beleg:'J',offen:'',gewerk:'strom'},felder:f}}
+function csv(b){const q=cq,k=b.kreis,w=b.kabel;
+ return'stromkreise.csv\n'+[k.id,k.verteiler,k.bezeichnung,k.ziel,'',k.kabel,k.aussenleiter,k.ziel_sicher,k.status,k.beleg,['Schutz '+k.schutz,k.offen].filter(Boolean).join('. ')].map(q).join(';')+'\n\nkabel.csv\n'+KSP.map(c=>q(w[c])).join(';')}
+function preview(){const b=build(),f=b.felder,dr=f['n-n']==='3',I=num(f['n-a'].slice(1)),l=num(f['n-m']),a=num(f['n-q']);let h=`<h2>So wird er angelegt</h2><dl>${row('Stromkreis',b.kreis.id?`<span class="id">${esc(b.kreis.id)}</span>`:'offen')}${row('Kabel',`<span class="id">${esc(b.kabel.id)}</span> ${kabelTxt(b.kabel)}`)}</dl>`;
+ h+='<h3>Spannungsfall</h3>';if(I&&l>0&&a){const u=(dr?Math.sqrt(3):2)*l*I/(56*a),p=u/(dr?400:230)*100;h+=`<p class="big" style="color:var(--${p>3?'hot':'ink'})">${p.toFixed(1).replace('.',',')} %</p><p>${u.toFixed(1).replace('.',',')} V bei ${I} A über ${esc(f['n-m'])} m. ${p>3?'Das liegt über 3 %, ein größerer Querschnitt hilft.':'Bis 3 % ist üblich.'}</p><p class="note">Gerechnet mit Kupfer 56 m/(Ω·mm²), cos φ = 1, nur dieses Kabel. Die Strombelastbarkeit nach Verlegeart prüft die Seite nicht.</p>`}else h+='<p class="note">Erscheint, sobald Automat, Länge und Querschnitt eingetragen sind.</p>';
+ return h+label(b.kabel.id,b.kreis.id,f['n-b']||'Bezeichnung')+(SRV?'':`<h3>Zeilen für die CMDB</h3><pre>${esc(csv(b))}</pre><button type="button" id="copy">Zeilen kopieren</button>`)}
+function drafts(){$('dh').hidden=$('drafts').hidden=SRV;$('nt').textContent=ed?'Stromkreis '+ed+' bearbeiten':'Neuer Stromkreis';$('save').textContent=ed?'Änderungen speichern':'Stromkreis anlegen';$('save').disabled=!ready;
+ const a=Object.values(Z.drafts).filter(d=>d.kreis||d.kabel||d.rohr);$('drafts').innerHTML=a.length?a.map(d=>d.kreis?`<div>${idb(d.kreis.id)}<span>${esc(d.kreis.bezeichnung)}, ${esc(d.kabel.id)}</span></div>`:(w=>`<div>${idb(w.id)}<span>${esc(w.bezeichnung)}, ${GW[gew(w)]}</span></div>`)(d.kabel||d.rohr)).join(''):`<p class="note">${ready?'Noch keine.':'Lädt.'}</p>`}
+const keep=()=>{try{localStorage.stromForm=JSON.stringify({ed,...vals()})}catch{}};
+function fill(o){if(o['n-v'])$('n-v').value=o['n-v'];places();FI.slice(1).forEach(i=>{if(o[i]!=null)$(i).value=o[i]});if($('n-p').selectedIndex<0)$('n-p').selectedIndex=0}
+const clear=()=>{ed='';$('form').reset();places();keep()};
+
+function paint(quiet){if(!D)return;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));for(const v of VS)$('v-'+v).hidden=v!==view;$('wrap').dataset.v=view;const vl=view==='verlauf';$('wrap').hidden=vl;if(vl&&!$('vf').src)$('vf').src=V3;
+ if(view==='plan'&&!drag)drawMap();if(view==='kreise')table();if(view==='leitungen')ltable();if(view==='neu'){places();drafts();art()}side()}
+function go(id,push=true){sel=id;$('hits').hidden=true;if(id){if(view==='neu'||view==='verlauf')view='plan';
+  const f=focus();if(floor!=='ALLE'&&view==='plan'){const l=O(id)&&M.lage[id]?pos(id).geschoss:f.fl;if(l&&l!==floor&&!(floor==='GS'&&(id===PL.haupt||auf(l))))floor=l;}}
+ if(push)try{history.replaceState(null,'','#'+(id||view))}catch{location.hash=id||view}paint();if(id&&innerWidth<=920)$('side').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+function hash(){let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch{}if(VS.includes(h)&&(h!=='verlauf'||SRV&&D.modell)){view=h;sel='';paint()}else if(h){const r=find(h)[0];go(r&&r.p<2?r.id:h,false)}else paint()}
+let drag=null;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-floor],[data-v],[data-ed],[data-led],[data-rm],[data-new],[data-art],[data-bea],button');if(!e.target.closest('#sf'))$('hits').hidden=true;if(!t)return;const d=t.dataset;
+ if(d.art){d.art==='alle'?an.clear():an.has(d.art)?an.delete(d.art):an.add(d.art);try{localStorage.leitFilter=JSON.stringify([...an])}catch{}paint();$('layers').querySelector(`[data-art=${d.art}]`)?.focus()}
+ else if(t.id==='setzen'){setz=setz===sel?'':sel;if(setz){view='plan';edit=false;floor=pos(sel).geschoss}paint();if(setz)$('map').scrollIntoView({block:'center'})}
+ else if(d.led){led=d.led;view='neu';sel='';$('lform').reset();lfill(Z.drafts[led]?.felder||felder(L(led)));lkeep();paint()}
+ else if(d.bea){const q=(d.bea==='kreise'?D.kreise:D.geraete).find(x=>x.id===d.id);bea={t:d.bea,id:d.id,w:Object.fromEntries(BF[d.bea].map(([k])=>[k,q[k]||'']))};side();$('bform').querySelector('input').focus()}
+ else if(t.id==='bx'){bea=null;side()}
+ else if(t.id==='lclr'){led='';$('lform').reset();lkeep();paint()}
+ else if(d.dd){$('vf').src=V3+'?'+Date.now()+'#leitungen/'+encodeURIComponent(d.dd);view='verlauf';paint();scrollTo(0,0)}
+ else if(d.floor){floor=d.floor;paint()}else if(d.v&&t.closest('nav')){view=d.v;sel='';try{history.replaceState(null,'','#'+view)}catch{}paint()}
+ else if(d.ed){ed=d.ed;view='neu';sel='';$('n-w').value='strom';fill(Z.drafts[ed].felder);keep();paint()}
+ else if(d.rm){if(t.dataset.sure){tryDo(()=>store.del('drafts',d.rm),d.rm+(SRV?' entfernt, die Nummer bleibt vergeben':' gelöscht')).then(ok=>{if(ok){if(ed===d.rm)ed='';if(led===d.rm)led='';go('')}})}else{t.dataset.sure=1;t.textContent=SRV?'Wirklich entfernen?':'Wirklich löschen?'}}
+ else if(d.new){view='neu';$('n-w').value='strom';sel='';ed='';fill({'n-v':K(d.new).verteiler});$('n-p').value=d.new;keep();paint()}
+ else if(t.id==='edit'){edit=!edit;if(edit&&floor==='ALLE')floor=sel&&M.lage[sel]?pos(sel).geschoss:PL.haus[0];paint()}
+ else if(t.id==='preset')tryDo(()=>store.del('pos',sel),'Zurückgesetzt')
+ else if(t.id==='nsave'){const id=sel,v=$('note').value.trim();$('note').defaultValue=$('note').value;tryDo(()=>v?store.put('notes',id,{text:v,zeit:new Date().toISOString()}):store.del('notes',id),'Notiz gespeichert')}
+ else if(t.id==='copy')navigator.clipboard.writeText($('n-w').value==='strom'?csv(build()):lcsv(lbuild())).then(()=>say('Kopiert'),()=>say('Kopieren ist hier nicht möglich.'))
+ else if(t.id==='clr'){clear();paint()}else if(t.id==='scan')$('foto').click()
+ else if('go'in d&&!(edit&&t.classList.contains('n')&&moved)){go(d.go)}});
+let moved=false;
+const setzePos=async(o,neu)=>{const alt=Z.pos[o];Z.pos[o]=neu;paint();if(!await tryDo(()=>store.put('pos',o,neu),o+': Position gespeichert')){if(alt)Z.pos[o]=alt;else delete Z.pos[o];paint()}};
+$('map').addEventListener('click',e=>{if(!setz||floor==='ALLE')return;e.stopPropagation();const m=$('map').getScreenCTM(),r=v=>Math.round(v*10)/10,o=setz,neu={geschoss:floor,x:r((e.clientX-m.e)/m.a/S),y:r((e.clientY-m.f)/m.d/S)};setz='';sel=o;setzePos(o,neu)});
+$('map').addEventListener('keydown',e=>{const t=e.target.closest('[data-go]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();go(t.dataset.go)}});
+$('map').addEventListener('pointerdown',e=>{moved=false;const n=e.target.closest('.n');if(!edit||!ready||floor==='ALLE'||!n||floor==='GS'&&n.dataset.o===PL.haupt)return;e.preventDefault();drag={o:n.dataset.o,n,x:e.clientX,y:e.clientY};$('map').setPointerCapture(e.pointerId)});
+$('map').addEventListener('pointermove',e=>{if(!drag)return;const m=$('map').getScreenCTM(),dx=(e.clientX-drag.x)/m.a,dy=(e.clientY-drag.y)/m.d;if(Math.hypot(dx,dy)>3)moved=true;drag.dx=dx;drag.dy=dy;drag.n.setAttribute('transform',`translate(${dx} ${dy})`)});
+$('map').addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=null;if(!moved){go(d.o);return}const p=pos(d.o),r=v=>Math.round(v*10)/10,neu={geschoss:p.geschoss,x:r(p.x+d.dx/S),y:r(p.y+d.dy/S)};sel=d.o;setzePos(d.o,neu)});
+$('map').addEventListener('pointercancel',()=>{drag=null;paint()});
+$('side').addEventListener('input',e=>{if(bea&&e.target.dataset.k)bea.w[e.target.dataset.k]=e.target.value});
+$('side').addEventListener('submit',async e=>{e.preventDefault();if(!bea)return;const b=bea,k=e.target.querySelector('.main');k.disabled=true;$('berr').textContent='';try{await api('aendern',{tabelle:b.t,id:b.id,...b.w});bea=null;say(b.id+' gespeichert');await store.neu()}catch(x){if(bea===b&&$('berr')){$('berr').textContent='Nicht gespeichert: '+x.message;k.disabled=false}else say(x.message)}});
+$('side').addEventListener('change',e=>{if(e.target.id==='pg'){const p=pos(sel),neu={geschoss:e.target.value,x:p.x,y:p.y};floor=neu.geschoss;setzePos(sel,neu)}});
+$('q').addEventListener('input',()=>{const r=find($('q').value).slice(0,12);$('hits').hidden=!$('q').value.trim();$('hits').innerHTML=r.map(x=>`<button type="button" data-go="${esc(x.id)}"><span class="id">${esc(x.id)}</span><span>${esc(x.t)}, ${esc(x.a)}</span></button>`).join('')||'<p>Kein Treffer</p>'});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=find($('q').value)[0];r?go(r.id):say('Kein Treffer')}else if(e.key==='Escape')$('hits').hidden=true;else if(e.key==='ArrowDown'){e.preventDefault();$('hits').querySelector('button')?.focus()}});
+$('foto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!window.jsQR){say('Der Leser für QR-Codes ist nicht geladen.');return}
+ try{const u=URL.createObjectURL(f),i=new Image;i.src=u;await i.decode();let t='';for(const m of[1000,1800,600]){const k=Math.min(1,m/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;const x=c.getContext('2d');x.drawImage(i,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height);t=jsQR(d.data,d.width,d.height)?.data;if(t)break}URL.revokeObjectURL(u);
+  if(!t){say('Kein QR-Code erkannt. Geh näher heran.');return}t=t.split(/[#/]/).pop();const r=find(t)[0];$('q').value=t;r&&r.p<2?go(r.id):say('Code gelesen, aber unbekannt: '+t)}catch{say('Das Bild lässt sich nicht lesen.')}});
+for(const i of['f-t','f-v','f-s'])$(i).addEventListener('input',table);
+for(const i of['l-t','l-g','l-s'])$(i).addEventListener('input',ltable);
+$('n-w').addEventListener('change',()=>{led='';ed='';lkeep();keep();paint()});
+$('lform').addEventListener('input',()=>{$('lerr').textContent='';lkeep();side()});
+$('lform').addEventListener('submit',async e=>{e.preventDefault();const b=lbuild(),w=b.kabel||b.rohr;if(!w.bezeichnung){$('lerr').textContent='Bitte ausfüllen: Bezeichnung';$('m-b').focus();return}
+ $('lsave').disabled=true;const alt=led;const ok=await tryDo(async()=>{const i=await store.put('drafts',w.id,b);if(!SRV&&alt&&alt!==w.id)await store.del('drafts',alt);return i||w.id},i=>i+(alt?' gespeichert':' angelegt'));$('lsave').disabled=false;if(ok){if(!SRV){Z.drafts[w.id]=b;if(alt&&alt!==w.id)delete Z.drafts[alt]}led='';$('lform').reset();lkeep();view='leitungen';go(ok)}});
+$('form').addEventListener('input',e=>{if(e.target.id==='n-v')places();if(e.target.id==='n-n'){$('n-l').disabled=e.target.value==='3'}$('err').textContent='';keep();side()});
+$('form').addEventListener('submit',async e=>{e.preventDefault();const b=build(),k=b.kreis;const miss=[!k.id&&'Platz',!k.bezeichnung&&'Bezeichnung'].filter(Boolean);if(miss.length){$('err').textContent='Bitte ausfüllen: '+miss.join(', ');$(k.id?'n-b':'n-p').focus();return}
+ $('save').disabled=true;const alt=ed;const ok=await tryDo(async()=>{await store.put('drafts',k.id,b);if(!SRV&&alt&&alt!==k.id)await store.del('drafts',alt)},`${k.id} und ${b.kabel.id} angelegt`);$('save').disabled=false;if(ok){if(!SRV)Z.drafts[k.id]=b;if(alt&&alt!==k.id)delete Z.drafts[alt];clear();view='kreise';go(k.id)}});
+addEventListener('hashchange',hash);
+const laden=d=>{D=d;if(d.notizen)Z.notes=d.notizen;M.kabel=Object.fromEntries(d.kabel.map(x=>[x.id,x]));M.rohre=Object.fromEntries(d.rohre.map(x=>[x.id,x]));M.geraete=Object.fromEntries(d.geraete.map(x=>[x.id,x]));M.orte=Object.fromEntries(d.orte.map(x=>[x.kuerzel,x]));M.lage=Object.fromEntries(d.lage.map(x=>[x.objekt,x]))};
+const lies=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u);return r.json()});
+$('neuein').addEventListener('click',async e=>{e.preventDefault();try{einspielen(await api('daten'))}catch(x){say('Server nicht erreichbar: '+x.message)}});$('i-x').addEventListener('click',()=>location.reload());
+function einspielen(neu){if(neu){const e=neu.eigene||[];$('i-h').textContent='Mit den Dateien abgleichen';$('i-t').textContent=`Neues aus den Dateien kommt dazu, deine Änderungen in der App bleiben. ${e.length?`In der App anders als in den zuletzt eingespielten Dateien: ${e.join(', ')}.`:'In der App wurde seit dem letzten Mal nichts geändert.'}`;$('i-x').hidden=false;$('i-b').textContent='Vergleichen';$('i-b').dataset.neu=1;$('exp').hidden=true;scrollTo(0,0)}for(const v of VS)$('v-'+v).hidden=true;document.querySelector('nav').hidden=$('sf').hidden=$('side').hidden=true;$('imp').hidden=false;document.querySelector('header').style.paddingBottom='20px'}
+/* Abgleich: erst vergleichen, dann bei Widersprüchen fragen, dann schreiben */
+const FELD={ziel_sicher:'Ziel sicher',aussenleiter:'Außenleiter',querschnitt_mm2:'Querschnitt',laenge_m:'Länge',aussen_mm:'Außendurchmesser',speisung_sicher:'Speisung sicher',te:'Teilungseinheiten',gefaelle_prozent:'Gefälle',etikett_am:'Etikett am',kuerzel:'Kürzel',geraete:'Geräte',stromkreis:'gehört zu Stromkreis',dn:'Nennweite',status:'Stand',nach:'Nach',von:'Von'};
+let abg=null;
+function abgZeigen(r){const wert=(w,v)=>{if(v===''||v==null)return w.art==='geloescht'?'löschen':'leer';if(typeof v!=='object')return esc(v);if(w.tabelle==='lage')return`${esc(v.geschoss)} ${v.x==null?'ohne Lage':`x ${v.x}, y ${v.y}`}`;return esc([v.bezeichnung||v.name,v.von&&v.von+' nach '+v.nach,v.typ||v.material].filter(Boolean).join(', '))||'behalten'};
+ const l=(t,a)=>`<h3>${t}</h3><p>${a.length?a.map(esc).join(', '):'nichts'}</p>`,W=r.widersprueche,rest=a=>a.filter(i=>!W.some(w=>w.id===i));
+ $('i-r').innerHTML=l('Neu aus den Dateien',rest(r.aus_datei))+l('Bleibt aus der App',rest(r.aus_app))+(W.length?`<h3>${W.length===1?'Ein Widerspruch':W.length+' Widersprüche'}</h3>`+W.map(w=>`<fieldset><legend><b>${esc(w.id)}</b> ${esc(w.name)}${w.feld?', '+esc(FELD[w.feld]||w.feld[0].toUpperCase()+w.feld.slice(1)):w.tabelle==='lage'?'Lage im Plan':w.art==='nummer'?': Nummer doppelt vergeben':''}</legend>${[['app',w.art==='nummer'?'Dieselbe Leitung, Angaben aus der App':'App',w.app],['datei',w.art==='nummer'?'Dieselbe Leitung, Angaben aus der Datei':'Datei',w.datei],...(w.art==='nummer'?[['neu','Zwei Leitungen, die aus der App bekommt eine neue Nummer',null]]:[])].map(([v,n,x])=>`<label><input type="radio" name="${esc(w.schluessel)}" value="${v}" ${abg.loesung[w.schluessel]===v?'checked':''}> <span>${n}${x===null?'':': '+wert(w,x)}</span></label>`).join('')}</fieldset>`).join(''):'');
+ $('i-b').textContent=!W.length&&!r.aus_datei.length?'Stand übernehmen':'Abgleichen';$('i-r').scrollIntoView({block:'nearest'})}
+$('i-f').addEventListener('change',()=>{abg=null;$('i-r').innerHTML=$('i-e').textContent='';if($('i-b').dataset.neu)$('i-b').textContent='Vergleichen'});
+$('i-r').addEventListener('change',e=>{if(abg&&e.target.type==='radio'){abg.loesung[e.target.name]=e.target.value;$('i-e').textContent=''}});
+$('imp').addEventListener('submit',async e=>{e.preventDefault();const b=$('i-b'),f=[...$('i-f').files],n=x=>f.find(y=>y.name===x),neu=b.dataset.neu,lj=async x=>{try{return JSON.parse(await n(x).text())}catch{throw Error(x+' ist kein gültiges JSON')}};$('i-e').textContent='';
+ const d2=n('daten.json')&&n('grundriss.json'),mo=n('haus-im-zeitverlauf.html')||n('leitungen.json'),fremd=f.filter(x=>!['daten.json','grundriss.json','haus-im-zeitverlauf.html','leitungen.json'].includes(x.name));
+ if(fremd.length){$('i-e').textContent='Unbekannte Datei: '+fremd.map(x=>x.name).join(', ');return}
+ if(!d2&&(!neu||n('daten.json')||n('grundriss.json')||!mo)){$('i-e').textContent='Wähle daten.json und grundriss.json zusammen aus.';return}
+ if(abg&&abg.r.widersprueche.some(w=>!abg.loesung[w.schluessel])){$('i-e').textContent='Entscheide bitte erst alle Widersprüche.';return}
+ b.disabled=true;try{const m=mo&&{...(n('haus-im-zeitverlauf.html')?{html:await n('haus-im-zeitverlauf.html').text()}:{}),...(n('leitungen.json')?{leitungen:await lj('leitungen.json')}:{})};
+  if(d2){const d={daten:await lj('daten.json'),grundriss:await lj('grundriss.json')};
+   if(!neu)await api('import',d);else{const erst=!abg;abg||={loesung:{}};const r=abg.r=await api('abgleich',{...d,loesung:abg.loesung,fertig:!erst});if(!r.fertig){abgZeigen(r);b.disabled=false;return}}}
+  if(m)await api('modell',m);location.reload()}catch(x){$('i-e').textContent='Nicht eingespielt: '+x.message;b.disabled=false}});
+(async()=>{artenLaden(await lies('arten.json'));let s=null;try{s=await api('daten')}catch{}if(s?.server){SRV=true;if(s.leer){einspielen();return}}const[d,g]=await Promise.all([SRV?s:lies('daten.json'),lies(SRV?'api/grundriss':'grundriss.json')]);laden(d);GEO=g.geschosse;planLaden(g);
+ if(SRV){$('exp').hidden=false;$('t-verlauf').hidden=!d.modell;IM3D=new Set(d.modell?d.im_modell:[]);$('exs').textContent=[d.export?.dateien&&'Dateien: '+d.export.dateien,d.export?.git&&'Git: '+d.export.git].filter(Boolean).join('. ');document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!drag)store.neu().catch(()=>{})})}
+ const vs=d.orte.filter(o=>o.art==='Verteiler');$('f-v').innerHTML='<option value="">Alle Verteiler</option>'+vs.map(o=>`<option value="${esc(o.kuerzel)}">${esc(o.kuerzel)}, ${esc(o.name)}</option>`).join('');
+ $('f-s').innerHTML='<option value="">Jeder Stand</option><option>Bestand</option><option>geplant</option><option>umlegen</option><option>Reserve</option><option value="frei">freie Plätze</option><option value="offen">mit offenen Punkten</option><option value="neu">hier neu angelegt</option>';
+ $('n-v').innerHTML=vs.filter(o=>!PL.ohne_neu.includes(o.kuerzel)).map(o=>`<option value="${esc(o.kuerzel)}">${esc(o.kuerzel)}, ${esc(o.name)}</option>`).join('');
+ $('l-g').innerHTML='<option value="">Alle Leitungen</option>'+Object.entries(FN).map(([k,n])=>`<option value="${k}">${n}</option>`).join('');$('orte').innerHTML=d.orte.map(o=>`<option value="${esc(o.kuerzel)}">${esc(o.name)}</option>`).join('');try{const l=JSON.parse(localStorage.leitForm||'{}');led=l.led||'';lfill(l)}catch{}
+ let f={};try{f=JSON.parse(localStorage.stromForm||'{}')}catch{}ed=f.ed||'';fill(f);$('n-l').disabled=$('n-n').value==='3';hash();store.open()})().catch(e=>{$('side').innerHTML='<h2>Daten fehlen</h2><p>Die Daten konnten nicht geladen werden. Lade die Seite neu.</p>'});
+}
+</script></body></html>
