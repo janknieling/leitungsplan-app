@@ -10,6 +10,17 @@ Der Zugriff geht nur über die Seitenleiste von Home Assistant, einen offenen Po
 
 Der Server vergibt sie: `W` Kabel und Erdungsleiter, `TW` Trinkwasser, `AW` Abwasser, `HZ` Heizung, `LU` Lüftung. Eine Nummer kommt nie zweimal vor. „Entfernen“ setzt eine Leitung nur auf den Stand `entfernt`. Leitungsarten, Farben und Filter stehen in `www/arten.json`.
 
+Netzgeräte bekommen eine ID aus Rack und Kennbuchstabe: `NS-X01` Patchfeld, `NS-K01` Switch, Router oder Server, `NS-G01` USV. Dosen heißen `ND001`, Geräte außerhalb eines Racks `NK001`. Ein Port ist `<Gerät>:<Port>`, zum Beispiel `NS-X01:11` oder `NS-K01:SFP1`.
+
+## Netzwerk
+
+Der Reiter „Netzwerk“ zeigt jedes Rack von vorn. Ein Tipp auf eine freie Höheneinheit legt dort ein Gerät an, ein Tipp auf einen Port zeigt seinen Weg.
+
+- **Festes Kabel:** liegt in der Wand und hat eine `W`-Nummer. Seine beiden Enden stehen im Kabel selbst unter „Von“ und „Nach“. Am Port trägst du die Nummer ein oder `neu`, dann vergibt die App die nächste.
+- **Patchkabel:** verbindet zwei Ports direkt und hat keine Nummer. Ein Eintrag an einem Ende reicht. Ist der Port am Gerät unbekannt, genügt die Geräte-ID.
+- **Weg:** wechselt an Patchfeldern und Dosen zwischen festem Kabel und Patchkabel und endet an einem aktiven Gerät.
+- **Etiketten:** Jedes Kabelende bekommt eines, der Code enthält nur die Kabelnummer. „Etikett scannen“ in der App öffnet damit Kabel und Netzwerkweg. Auch Ports und Geräte haben eines. Die Kamera-App des Telefons zeigt nur die Nummer an.
+
 ## Optionen
 
 | Option | Bedeutung |
@@ -52,6 +63,8 @@ Grundrisse und Verläufe ändert die App nicht, da gilt immer die Datei.
 ### daten.json
 
 Die Abschnitte `orte`, `geraete`, `kreise`, `kabel`, `rohre` und `lage` sind Listen. Die Spalten stehen am Anfang von `abgleich.py`, die erste ist jeweils der Schlüssel. Fehlende Felder bleiben leer. `wege` enthält Verläufe im 2D-Plan: `kabel`, `von`, `nach` und `punkte` als `[Geschoss, x, y]`. Ohne Eintrag zeichnet die App eine gerade Verbindung.
+
+Freiwillig sind `racks`, `netzgeraete` und `ports`. Fehlt einer davon, bleibt er in der App, wie er ist. `he` ist die unterste belegte Höheneinheit, `ports` eine Liste wie `24` oder `8, SFP1, SFP2`. In `ports` stehen nur Ports, zu denen es etwas zu sagen gibt. `patch` ist der Port oder das Gerät am Patchkabel, `ziel` freier Text, `status` ist `belegt`, `reserviert`, `frei` oder leer.
 
 ### grundriss.json
 

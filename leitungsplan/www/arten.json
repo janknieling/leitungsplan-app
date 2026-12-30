@@ -16,5 +16,16 @@
  {"id": "abwasser", "name": "Abwasser", "tabelle": "rohre", "kuerzel": "AW", "filter": ["abwasser"], "ortsart": "Abwasser", "farbe": ["#8a5527", "#cf9560"], "mass": "Nennweite DN", "gefaelle": true, "auswahl": "Abwasserleitung", "neu": "Neue Abwasserleitung", "beispiel": "Abwasser Bad", "typen": ["HT", "KG", "PE-HD", "SML"]},
  {"id": "heizung", "name": "Heizung", "tabelle": "rohre", "kuerzel": "HZ", "filter": ["heizung"], "ortsart": "Heizung", "farbe": ["#c2255c", "#ff7eb0"], "mass": "Nennweite DN oder Außenmaß", "auswahl": "Heizungsrohr", "neu": "Neues Heizungsrohr", "beispiel": "Vorlauf Verteiler 1. OG", "typen": ["Mehrschichtverbund", "Kupfer", "Stahl", "PE-RT", "PE-Xa"]},
  {"id": "lueftung", "name": "Lüftung", "tabelle": "rohre", "kuerzel": "LU", "filter": ["lueftung"], "ortsart": "Lüftung", "farbe": ["#7048c8", "#b69cff"], "mass": "Maß, DN oder B × H in mm", "auswahl": "Lüftungsrohr", "neu": "Neues Lüftungsrohr", "beispiel": "Zuluft Schlafzimmer", "typen": ["Wickelfalzrohr", "Flachkanal", "PE-Wellrohr", "EPP-Rohr"]}
+],
+"netzgeraete": [
+ {"name": "Patchfeld", "kuerzel": "X", "passiv": true},
+ {"name": "Dose", "kuerzel": "ND", "passiv": true},
+ {"name": "Switch", "kuerzel": "K"},
+ {"name": "Router", "kuerzel": "K"},
+ {"name": "Server", "kuerzel": "K"},
+ {"name": "Access Point", "kuerzel": "K"},
+ {"name": "Kamera", "kuerzel": "K"},
+ {"name": "USV", "kuerzel": "G"},
+ {"name": "Sonstiges", "kuerzel": "K"}
 ]
 }

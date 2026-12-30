@@ -18,8 +18,13 @@ TABELLEN = {
     'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk'),
     'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
+    'racks': ('racks', 'ort he zaehlung beleg offen'),
+    'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen'),
+    'ports': ('ports', 'id geraet port bezeichnung patch ziel status hinweis beleg offen'),
 }
 TABELLEN = {t: (datei, s.split()) for t, (datei, s) in TABELLEN.items()}
+# Seit 0.11.0. Fehlt so ein Abschnitt in den Dateien, bleibt er in der App, wie er ist.
+FREIWILLIG = {'racks', 'netzgeraete', 'ports'}
 ZAHLEN = {'x', 'y', 'x_schema', 'y_schema'}
 
 
@@ -27,6 +32,7 @@ def zusammen(B, A, D, loesung=None, letzte=None):
     """B gemeinsamer Stand, A App, D Dateien, je {tabelle: {id: zeile}}. loesung: {schluessel: 'app' | 'datei' | 'neu' | 'offen'}.
     letzte: höchste je vergebene Nummer je Kürzel, wird fortgeschrieben. Gibt (Ergebnis, Bericht) zurück."""
     loesung, letzte = loesung or {}, letzte if letzte is not None else {}
+    B = {t: B.get(t, {}) for t in TABELLEN}  # ältere Stände kennen noch nicht alle Tabellen
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
     A0 = {t: dict(A[t]) for t in TABELLEN}
     offen, neu = [], {}
@@ -127,9 +133,16 @@ def haupt(quelle, ziel, schreiben):
     if quelle.is_file():
         with zipfile.ZipFile(quelle) as z: lies = {n: z.read(n).decode() for n in z.namelist() if n.endswith(('.csv', 'basis.json'))}.get
     else: lies = lambda n: (quelle / n).read_text(encoding='utf-8')
-    A = {t: csv_lesen(t, lies(f'daten/{d}.csv')) for t, (d, _) in TABELLEN.items()}
-    B = {t: {**{}, **z} for t, z in json.loads(lies('abgleich/basis.json')).items()}
-    D = {t: csv_lesen(t, (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t, (d, _) in TABELLEN.items()}
+    B = json.loads(lies('abgleich/basis.json'))
+
+    def tabelle(t, lesen):
+        try: s = lesen(TABELLEN[t][0])
+        except FileNotFoundError: s = None
+        if s is not None: return csv_lesen(t, s)
+        if t not in FREIWILLIG: sys.exit(f'{TABELLEN[t][0]}.csv fehlt')
+        return dict(B.get(t, {}))
+    A = {t: tabelle(t, lambda d: lies(f'daten/{d}.csv')) for t in TABELLEN}
+    D = {t: tabelle(t, lambda d: (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t in TABELLEN}
     E, r = zusammen(B, A, D)
     print('Aus der App übernommen:', ', '.join(r['aus_app']) or 'nichts')
     for w in r['widersprueche']: print(f"Widerspruch {w['schluessel']}: App {w['app']!r}, Repo {w['datei']!r}. Repo bleibt, bitte in der App entscheiden.")

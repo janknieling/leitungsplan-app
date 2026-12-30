@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import TABELLEN, ZAHLEN, csv_text, zusammen
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -20,7 +20,9 @@ INGRESS = {'172.30.32.2'} if os.environ.get('NUR_INGRESS', '1') != '0' else None
 MAX_BYTES = 8 * 1024 * 1024
 
 # Leitungsarten, Kürzel und Filter: eine Datei für Seite und Server
-ARTEN = json.loads((WWW / 'arten.json').read_text(encoding='utf-8'))['arten']
+ARTENDATEI = json.loads((WWW / 'arten.json').read_text(encoding='utf-8'))
+ARTEN = ARTENDATEI['arten']
+NETZ = {a['name']: a for a in ARTENDATEI['netzgeraete']}
 KABEL = {a['id'] for a in ARTEN if a['tabelle'] == 'kabel'}
 ROHR = {a['id']: a['kuerzel'] for a in ARTEN if a['tabelle'] == 'rohre'}
 SCHEMA_VERSION = 2
@@ -134,12 +136,14 @@ def alles(db):
 
 # ---------------------------------------------------------------- Ändern
 def lies_dateien(b):
-    """daten.json und grundriss.json prüfen. Gibt {tabelle: {id: zeile}} und die Wege zurück."""
+    """daten.json und grundriss.json prüfen. Gibt {tabelle: {id: zeile}} und die Wege zurück.
+    Freiwillige Abschnitte, die in der Datei fehlen, fehlen auch im Ergebnis."""
     d, g = b.get('daten'), b.get('grundriss')
     if not isinstance(d, dict) or not isinstance(g, dict) or not isinstance(g.get('geschosse'), list): raise Fehler('Es fehlen daten.json oder grundriss.json')
     aus = {}
     for t, (_, sp) in TABELLEN.items():
         z = d.get(t)
+        if z is None and t in FREIWILLIG: continue
         if not isinstance(z, list) or not all(isinstance(x, dict) and x.get(sp[0]) for x in z): raise Fehler(f'daten.json: Abschnitt {t} fehlt oder ist fehlerhaft')
         try: aus[t] = {text(x[sp[0]]): {s: (float(x[s]) if x.get(s) not in (None, '') else None) if s in ZAHLEN else text(x.get(s), 2000) for s in sp} for x in z}
         except (TypeError, ValueError): raise Fehler(f'daten.json: Abschnitt {t} enthält eine ungültige Zahl')
@@ -154,7 +158,7 @@ def bestand(db): return {t: {z[sp[0]]: z for z in liste(db, t)} for t, (_, sp) i
 def basis(db):
     """Stand, den App und Dateien zuletzt gemeinsam hatten"""
     r = db.execute("SELECT daten FROM ablage WHERE name='basis'").fetchone()
-    if r: return json.loads(r[0])
+    if r: return {t: {} for t in TABELLEN} | json.loads(r[0])
     # Vor 0.7.0 eingespielt: aus dem Bestand und dem Änderungsprotokoll zurückrechnen
     B = bestand(db)
     for r in db.execute("SELECT tabelle, id, vorher FROM aenderungen WHERE nr > (SELECT COALESCE(MAX(nr), 0) FROM aenderungen WHERE tabelle='import') ORDER BY nr DESC").fetchall():
@@ -177,6 +181,7 @@ def ersetzen(db, E, B, wege, grundriss):
 def einspielen(db, b, wer):
     """Erster Import aus daten.json und grundriss.json. Vorhandenes nur mit ersetzen, vorher Kopie."""
     D, wege = lies_dateien(b)
+    D = {t: D.get(t, {}) for t in TABELLEN}
     if db.execute('SELECT 1 FROM orte').fetchone():
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
@@ -191,8 +196,9 @@ def abgleichen(db, b, wer):
     loesung = b.get('loesung') or {}
     if not isinstance(loesung, dict): raise Fehler('Ungültiger Wert')
     letzte = {r['kuerzel']: r['letzte'] for r in db.execute('SELECT * FROM nummern')}
-    A = bestand(db)
-    E, r = zusammen(basis(db), A, D, loesung, letzte)
+    A, B = bestand(db), basis(db)
+    D = {t: D.get(t, B[t]) for t in TABELLEN}
+    E, r = zusammen(B, A, D, loesung, letzte)
     if not b.get('fertig') or r['widersprueche']: return {**r, 'fertig': False}
     kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
     ersetzen(db, E, D, wege, b['grundriss'])
@@ -215,6 +221,8 @@ def leitung(db, b, wer):
     if i and not alt: raise Fehler(f'{i} gibt es nicht', 404)
     if alt and t == 'rohre' and alt['gewerk'] != g: raise Fehler('Die Art eines Rohrs lässt sich nicht ändern, die Nummer hängt daran')
     neu = {s: text(b[s]) for s in (FELDER_ROHR if t == 'rohre' else FELDER_KABEL) if s in b}
+    for s in ('von', 'nach'):
+        if t == 'kabel' and PORTID.fullmatch(neu.get(s, '')) and (w := kabel_an(db, neu[s])) and w['id'] != i: raise Fehler(f"An {neu[s]} steckt schon {w['id']}", 409)
     neu['id'] = i or naechste(db, ROHR.get(g, 'W'))
     if not alt: neu.update(beleg='J', gewerk=g)
     lege(db, t, neu, wer)
@@ -260,7 +268,9 @@ def notiz(db, b, wer):
 
 def entfernen(db, b, wer):
     """Leitung bleibt mit Stand 'entfernt' stehen, damit die Nummer nicht neu vergeben wird."""
-    i = text(b.get('id'), 12); t = 'kabel' if hole(db, 'kabel', i) else 'rohre'; alt = hole(db, t, i)
+    i = text(b.get('id'), 20)
+    if hole(db, 'netzgeraete', i): return geraet_entfernen(db, i, wer)
+    t = 'kabel' if hole(db, 'kabel', i) else 'rohre'; alt = hole(db, t, i)
     if not alt: raise Fehler(f'{i} gibt es nicht', 404)
     if t == 'kabel' and alt['stromkreis'] and (hole(db, 'kreise', alt['stromkreis']) or {}).get('kabel') == i: raise Fehler(f"{i} hängt am Stromkreis {alt['stromkreis']}")
     lege(db, t, {'id': i, 'status': 'entfernt'}, wer)
@@ -308,6 +318,179 @@ def aendern(db, b, wer):
             da.add(x); x = (hole(db, 'geraete', x) or {}).get('speisung')
     lege(db, t, {'id': i, **neu}, wer)
     return {'id': i}
+
+
+# ---------------------------------------------------------------- Racks, Netzgeräte und Ports
+def portnamen(s):
+    """'24, SFP1' wird zu 1 bis 24 und SFP1, '9-16' zu 9 bis 16"""
+    aus = []
+    for x in filter(None, (x.strip().upper() for x in s.split(','))):
+        m = re.fullmatch(r'(?:(\d{1,3})\s*-\s*)?(\d{1,3})', x)
+        if m: aus += [str(n) for n in range(int(m[1] or 1), int(m[2]) + 1)]
+        elif re.fullmatch(r'[A-Z][A-Z0-9+]{0,7}', x): aus.append(x)
+        else: raise Fehler(f'Ports: „{x}“ verstehe ich nicht. Beispiel: 24, SFP1, SFP2')
+    if len(aus) > 128: raise Fehler('Mehr als 128 Ports gehen nicht')
+    if len(set(aus)) < len(aus): raise Fehler('Ports: Ein Port kommt doppelt vor')
+    return aus
+
+
+def ganz(v, name, von, bis):
+    if v == '': return None
+    if not re.fullmatch(r'\d{1,3}', v) or not von <= int(v) <= bis: raise Fehler(f'{name}: bitte eine Zahl von {von} bis {bis}')
+    return int(v)
+
+
+def belegte_he(z): return set(range(int(z['he']), int(z['he']) + int(z['he_hoehe'] or 1))) if z['he'].isdigit() and (z['he_hoehe'] or '1').isdigit() and z['status'] != 'entfernt' else set()
+
+
+def rack(db, b, wer):
+    """Rack anlegen oder ändern. Ein Rack ist ein Ort, fehlt er, entsteht er mit."""
+    o = text(b.get('id') or b.get('ort'), 8).upper()
+    if not re.fullmatch(r'[A-Z][A-Z0-9]{1,5}', o): raise Fehler('Kürzel: 2 bis 6 Zeichen, nur Buchstaben und Ziffern')
+    alt = hole(db, 'racks', o)
+    if b.get('neu') and alt: raise Fehler(f'{o} ist schon ein Rack', 409)
+    if not b.get('neu') and not alt: raise Fehler(f'{o} gibt es nicht', 404)
+    neu = {s: text(b[s]) for s in ('he', 'zaehlung', 'offen') if s in b}
+    he = ganz(neu.get('he', (alt or {}).get('he', '')), 'Höheneinheiten', 1, 60)
+    if neu.get('zaehlung', '') not in ('', 'unten', 'oben'): raise Fehler('Zählung: unten oder oben')
+    oben = max((max(belegte_he(z), default=0) for z in liste(db, 'netzgeraete') if z['ort'] == o), default=0)
+    if he and oben > he: raise Fehler(f'HE {oben} ist belegt, das Rack kann nicht kleiner sein')
+    if not hole(db, 'orte', o):
+        name, g = text(b.get('name'), 60), text(b.get('geschoss'), 10)
+        if not name: raise Fehler('Der Name fehlt')
+        r = db.execute("SELECT daten FROM ablage WHERE name='grundriss'").fetchone()
+        if g not in {z['kuerzel'] for z in json.loads(r[0])['geschosse']}: raise Fehler('Unbekanntes Geschoss')
+        lege(db, 'orte', {'kuerzel': o, 'name': name, 'art': 'Technik'}, wer)
+        lege(db, 'lage', {'objekt': o, 'geschoss': g, 'sicher': 'nein', 'hinweis': 'Lage noch offen'}, wer)
+    lege(db, 'racks', {'ort': o, **({} if alt else {'beleg': 'J'}), **neu}, wer)
+    return {'id': o}
+
+
+FELDER_NETZ = 'ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status offen'.split()
+
+
+def netzgeraet(db, b, wer):
+    """Patchfeld, Switch, Dose usw. anlegen oder ändern. Die ID vergibt der Server: NS-X01 mit Ort, ND001 (Dose) und NK001 ohne."""
+    i = text(b.get('id'), 20); alt = hole(db, 'netzgeraete', i) if i else None
+    if i and not alt: raise Fehler(f'{i} gibt es nicht', 404)
+    neu = {s: text(b[s], 60 if s != 'offen' else 400) for s in FELDER_NETZ if s in b}
+    z = {**{s: '' for s in FELDER_NETZ}, **(alt or {}), **neu}
+    if z['art'] not in NETZ: raise Fehler('Die Art fehlt')
+    if z['ort'] and not hole(db, 'orte', z['ort']): raise Fehler(f"Den Ort {z['ort']} gibt es nicht. Einen Raum trägst du unter Raum ein.")
+    if z['bauart'] not in ('', 'Keystone', 'fest'): raise Fehler('Bauart: Keystone oder fest')
+    if z['status'] not in ('', 'Bestand', 'geplant'): raise Fehler('Unbekannter Stand')
+    R = hole(db, 'racks', z['ort'])
+    hoechst = int(R['he']) if R and R['he'].isdigit() else 60
+    he, h = ganz(z['he'], 'Höheneinheit', 1, hoechst), ganz(z['he_hoehe'], 'Höhe in HE', 1, 20)
+    if he and not R: raise Fehler('Höheneinheiten gibt es nur in einem Rack')
+    if he and he + (h or 1) - 1 > hoechst: raise Fehler(f'Das Gerät ragt über HE {hoechst} hinaus')
+    for x in liste(db, 'netzgeraete'):
+        if he and x['id'] != i and x['ort'] == z['ort'] and (d := belegte_he(x) & belegte_he(z)): raise Fehler(f"HE {min(d)} ist schon mit {x['id']} belegt", 409)
+    namen = portnamen(z['ports'])
+    if i:
+        for p in db.execute('SELECT * FROM ports WHERE geraet=?', (i,)):
+            if p['port'] not in namen and any(p[s] for s in ('bezeichnung', 'patch', 'ziel')): raise Fehler(f"Port {p['id']} ist noch belegt")
+        for w in kabel_am_geraet(db, i):
+            for e in (w['von'], w['nach']):
+                if namen and e.startswith(i + ':') and e[len(i) + 1:] not in namen: raise Fehler(f"An {e} steckt noch {w['id']}")
+    else:
+        frei = z['art'] == 'Dose' or not z['ort']
+        k = ('ND' if z['art'] == 'Dose' else 'NK') if frei else f"{z['ort']}-{NETZ[z['art']]['kuerzel']}"
+        da = {r[0] for t in ('netzgeraete', 'geraete', 'kreise') for r in db.execute(f'SELECT id FROM {t}')}
+        n = 1 + max((int(x[len(k):]) for x in da if re.fullmatch(re.escape(k) + r'\d+', x)), default=0)
+        i = f'{k}{n:03d}' if frei else f'{k}{n:02d}'; neu['beleg'] = 'J'
+    lege(db, 'netzgeraete', {'id': i, **neu}, wer)
+    return {'id': i}
+
+
+PORTID = re.compile(r'[A-Z0-9][A-Z0-9-]*:[A-Z0-9+]{1,8}')
+
+
+def kabel_am_geraet(db, g): return [dict(w) for w in db.execute("SELECT * FROM kabel WHERE status!='entfernt' AND (von LIKE ? OR nach LIKE ?)", (g + ':%', g + ':%'))]
+
+
+def kabel_an(db, p):
+    """Fest verlegtes Kabel an einem Port. Quelle sind von und nach des Kabels."""
+    r = db.execute("SELECT * FROM kabel WHERE status!='entfernt' AND (von=? OR nach=?)", (p, p)).fetchone()
+    return dict(r) if r else None
+
+
+def port_pruefen(db, i):
+    """Vorhandenen Port in Großschreibung, sonst Fehler. Bei Geräten ohne Portliste gilt jeder Name."""
+    i = i.upper(); g, _, name = i.rpartition(':'); N = hole(db, 'netzgeraete', g)
+    if not PORTID.fullmatch(i) or not (N or hole(db, 'geraete', g)) or N and (N['status'] == 'entfernt' or N['ports'] and name not in portnamen(N['ports'])): raise Fehler(f'{i} gibt es nicht', 404)
+    return i
+
+
+def port_satz(db, i): return hole(db, 'ports', i) or {**{s: '' for s in TABELLEN['ports'][1]}, 'id': i, 'geraet': i.rpartition(':')[0], 'port': i.rpartition(':')[2], 'beleg': 'J'}
+
+
+def patch_an(db, i):
+    """Womit ein Port per Patchkabel verbunden ist, egal an welchem Ende es eingetragen ist"""
+    r = db.execute("SELECT patch FROM ports WHERE id=? AND patch!=''", (i,)).fetchone() or db.execute('SELECT id FROM ports WHERE patch=?', (i,)).fetchone()
+    return r[0] if r else ''
+
+
+def port(db, b, wer):
+    """Port ändern. Das feste Kabel steht in kabel.von und kabel.nach, das Patchkabel an beiden Ports."""
+    i = port_pruefen(db, text(b.get('id'), 30)); alt = port_satz(db, i)
+    neu = {s: text(b[s]) for s in ('bezeichnung', 'ziel', 'status', 'hinweis', 'offen') if s in b}
+    if neu.get('status', '') not in ('', 'belegt', 'reserviert', 'frei'): raise Fehler('Unbekannter Stand')
+    belegen = lambda z: {**z, 'status': 'belegt' if z['status'] in ('', 'frei') else z['status']}
+
+    if 'patch' in b:
+        p, vor = text(b['patch'], 30).upper(), patch_an(db, i)
+        if ':' in p:
+            port_pruefen(db, p)
+            if p == i: raise Fehler('Ein Port lässt sich nicht mit sich selbst verbinden')
+            x = patch_an(db, p)
+            if x and x != i: raise Fehler(f'{p} ist schon mit {x} gepatcht', 409)
+        elif p and not (hole(db, 'netzgeraete', p) or hole(db, 'geraete', p)): raise Fehler(f'{p} gibt es nicht')
+        if vor and vor != p and ':' in vor: lege(db, 'ports', {'id': vor, 'patch': ''}, wer)
+        if ':' in p: lege(db, 'ports', belegen({**port_satz(db, p), 'patch': i}), wer)
+        neu['patch'] = p
+
+    if 'kabel' in b:
+        w, da = text(b['kabel'], 12), kabel_an(db, i)
+        w = 'neu' if w.lower() == 'neu' else w.upper()
+        if not w and text(b.get('gegen')): raise Fehler('Zum anderen Ende fehlt das feste Kabel. Trag seine Nummer ein oder „neu“.')
+        if da and w != da['id']:  # abgeklemmt: Das Ende zeigt nur noch auf das Gerät
+            lege(db, 'kabel', {'id': da['id'], 'von' if da['von'] == i else 'nach': alt['geraet']}, wer)
+        if w:
+            W = None if w == 'neu' else hole(db, 'kabel', w)
+            if w != 'neu' and (not W or W['status'] == 'entfernt'): raise Fehler(f'{w} gibt es nicht')
+            ende = text(b.get('gegen'), 60) or '?'
+            if ':' in ende and ' ' not in ende:
+                ende = port_pruefen(db, ende)
+                if ende == i: raise Fehler('Ein Kabel braucht zwei verschiedene Enden')
+                x = kabel_an(db, ende)
+                if x and x['id'] != w: raise Fehler(f"An {ende} steckt schon {x['id']}", 409)
+                if hole(db, 'netzgeraete', ende.rpartition(':')[0]): lege(db, 'ports', belegen(port_satz(db, ende)), wer)
+            dreh = W and (W['nach'] == i or W['von'] == ende != '?')
+            enden = {'von': ende, 'nach': i} if dreh else {'von': i, 'nach': ende}
+            if W: lege(db, 'kabel', {'id': w, **enden}, wer)
+            else:
+                w = naechste(db, 'W'); name = neu.get('bezeichnung') or neu.get('ziel') or f'Netzwerk {i}'
+                lege(db, 'kabel', {'id': w, **enden, 'bezeichnung': name[:60], 'typ': text(b.get('typ'), 30) or '?', 'adern': '?', 'querschnitt_mm2': '?', 'status': 'Bestand', 'etikett': 'bereit' if ende != '?' and len(name) <= 22 else 'klären', 'beleg': 'J', 'gewerk': 'netzwerk'}, wer)
+    z = {**alt, **neu}
+    lege(db, 'ports', belegen(z) if z['patch'] or kabel_an(db, i) else z, wer)
+    return {'id': i, 'kabel': (kabel_an(db, i) or {}).get('id', '')}
+
+
+def geraet_entfernen(db, i, wer):
+    """Gerät bleibt mit Stand 'entfernt' stehen, seine Ports und die Patchkabel dorthin verschwinden."""
+    for w in kabel_am_geraet(db, i): raise Fehler(f"{w['id']} steckt noch an {w['von'] if w['von'].startswith(i + ':') else w['nach']}. Erst dort herausnehmen.")
+    for p in db.execute('SELECT id FROM ports WHERE geraet!=? AND (patch=? OR patch LIKE ?)', (i, i, i + ':%')).fetchall(): lege(db, 'ports', {'id': p[0], 'patch': ''}, wer)
+    for p in db.execute('SELECT * FROM ports WHERE geraet=?', (i,)).fetchall():
+        db.execute('DELETE FROM ports WHERE id=?', (p['id'],)); protokoll(db, wer, 'ports', p['id'], dict(p), None)
+    lege(db, 'netzgeraete', {'id': i, 'status': 'entfernt'}, wer)
+    return {'id': i}
+
+
+def netz(db, b, wer):
+    f = {'racks': rack, 'netzgeraete': netzgeraet, 'ports': port}.get(b.get('tabelle'))
+    if not f: raise Fehler('Unbekannte Tabelle')
+    return f(db, b, wer)
 
 
 # ---------------------------------------------------------------- Verlauf im Raum
@@ -511,7 +694,7 @@ def exportlauf(warte=60):
 
 
 # ---------------------------------------------------------------- Webserver
-AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'leitung': leitung, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
+AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'netz': netz, 'leitung': leitung, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
 TYP = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2'}
 
 

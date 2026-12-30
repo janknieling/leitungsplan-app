@@ -36,6 +36,13 @@ class Test(unittest.TestCase):
         self.assertEqual((r['aus_datei'], r['aus_app'], r['widersprueche']), (['HV-F1', 'WP'], ['HV', 'HV-F1'], []))
         self.assertEqual(self.z()[0], zusammen(self.D, E, E)[0])
 
+    def test_neue_tabellen(self):
+        for t in ('racks', 'netzgeraete', 'ports'): del self.B[t]  # gemeinsamer Stand von vor 0.11.0
+        self.A['ports']['NS-X01:1'] = leer('ports', 'NS-X01:1', ziel='Büro'); self.D['ports']['NS-X01:1'] = leer('ports', 'NS-X01:1', status='belegt')
+        self.D['racks']['NS'] = leer('racks', 'NS', he='10')
+        E, r = self.z()
+        self.assertEqual((E['ports']['NS-X01:1']['ziel'], E['ports']['NS-X01:1']['status'], E['racks']['NS']['he'], r['widersprueche']), ('Büro', 'belegt', '10', []))
+
     def test_widerspruch(self):
         self.A['geraete']['HV-F1']['daten'] = 'B10'; self.D['geraete']['HV-F1']['daten'] = 'C16'
         E, r = self.z(); w = r['widersprueche'][0]
