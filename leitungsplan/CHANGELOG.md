@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.12.1
+
+- Ein einzelnes kleines Gerät auf einem Fachboden wird nicht mehr über die ganze Rackbreite gezeichnet.
+
 ## 0.12.0
 
 - Racks erscheinen als Frontansicht: Rahmen mit Höheneinheiten, darin Patchfelder, Switches und andere Geräte in ihrer Höhe. Belegte Ports sind direkt am Gerät farbig.
