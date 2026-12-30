@@ -8,6 +8,7 @@ import csv, io, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfil
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import chat
 from abgleich import TABELLEN, ZAHLEN, csv_text, zusammen
 
 HIER = pathlib.Path(__file__).resolve().parent
@@ -396,6 +397,32 @@ def raum(db):
     return {**json.loads(r[0]), 'objekte': aus}
 
 
+# ---------------------------------------------------------------- Haus-Chat
+chats = chat.Auftraege(DATEN / 'leitungsplan.sqlite')
+
+
+def wissen(db, b, wer):
+    """wissen.json für den Chat einspielen, ersetzt das vorige Wissen"""
+    try: r = chat.einspielen(db, b.get('wissen'))
+    except chat.ChatFehler as e: raise Fehler(str(e))
+    protokoll(db, wer, 'wissen', '', None, r)
+    return {'ok': 1, **r}
+
+
+def chat_stand(db):
+    """None: kein Chat eingerichtet. Sonst, was noch fehlt. Leer heißt bereit."""
+    k, w = str(einstellungen().get('chat_schluessel') or '').strip(), db.execute("SELECT 1 FROM ablage WHERE name='chat'").fetchone()
+    if not k and not w: return None
+    return {'fehlt': 'In den Einstellungen der App fehlt der API-Schlüssel (chat_schluessel).' if not k else '' if w else 'Es fehlt noch wissen.json. Einspielen kannst du sie ganz unten auf der Seite.'}
+
+
+def fragen(b):
+    """startet eine Frage im Hintergrund. Läuft ohne Schloss und ohne Transaktion, die Antwort dauert."""
+    o = einstellungen()
+    try: return chats.starten(b.get('frage'), b.get('verlauf'), str(o.get('chat_schluessel') or '').strip(), o.get('chat_modell') or chat.MODELL)
+    except chat.ChatFehler as e: raise Fehler(str(e))
+
+
 # ---------------------------------------------------------------- Export
 def kopie(ziel):
     """saubere Kopie der laufenden Datenbank"""
@@ -484,7 +511,7 @@ def exportlauf(warte=60):
 
 
 # ---------------------------------------------------------------- Webserver
-AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'aendern': aendern, 'leitung': leitung, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
+AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'leitung': leitung, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
 TYP = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2'}
 
 
@@ -516,7 +543,7 @@ class Seite(BaseHTTPRequestHandler):
             if p == '/api/daten':
                 with schloss:
                     db = verbinde()
-                    try: d = wege_im_plan(db, alles(db))
+                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db)}
                     finally: db.close()
                 return self.sende(200, {**d, 'export': status, 'modell': MODELL.exists()})
             if p == '/api/leitungen.json':
@@ -525,6 +552,9 @@ class Seite(BaseHTTPRequestHandler):
                     try: d = raum(db)
                     finally: db.close()
                 return self.sende(200, d)
+            if p.startswith('/api/chat/'):
+                z = chats.stand(p.removeprefix('/api/chat/'))
+                return self.sende(200, z) if z else self.sende(404, {'fehler': 'Die Frage ist nicht mehr bekannt, die App wurde wohl neu gestartet. Bitte noch einmal fragen.'})
             if p == '/api/grundriss':
                 db = verbinde()
                 try: r = db.execute("SELECT daten FROM ablage WHERE name='grundriss'").fetchone()
@@ -553,7 +583,7 @@ class Seite(BaseHTTPRequestHandler):
         a = self.path.split('?')[0].lstrip('/').removeprefix('api/')
         try:
             n = int(self.headers.get('Content-Length') or 0)
-            if a not in AKTIONEN or n > MAX_BYTES or n <= 0:
+            if a not in AKTIONEN and a != 'chat' or n > MAX_BYTES or n <= 0:
                 self.close_connection = True; raise Fehler('Unbekannte oder zu große Anfrage')
             roh = self.rfile.read(n)
             # Formulare fremder Seiten können kein JSON schicken
@@ -561,6 +591,7 @@ class Seite(BaseHTTPRequestHandler):
             try: b = json.loads(roh)
             except ValueError: raise Fehler('Kein gültiges JSON')
             if not isinstance(b, dict): raise Fehler('Kein gültiges JSON')
+            if a == 'chat': return self.sende(200, fragen(b))
             wer = text(self.headers.get('X-Remote-User-Name') or self.headers.get('X-Remote-User-Id') or 'unbekannt', 80)
             with schloss:
                 db = verbinde()

@@ -72,6 +72,10 @@ form>div{grid-column:1/-1}
 fieldset{border:1px solid var(--line);border-radius:4px;margin:0 0 12px;padding:8px 14px}fieldset label{display:flex;gap:10px;align-items:center;padding:6px 0;font-weight:400}form fieldset input{width:18px;height:18px;min-height:0;padding:0;flex:none;margin:0}
 pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
 .big{font:700 34px/1.1 "Barlow Semi Condensed",Barlow,Arial,sans-serif}
+[data-v=fragen]:not(:has(aside.has)){grid-template-columns:minmax(0,1fr)}
+#v-fragen{max-width:820px}#c-l>article{border-top:1px solid var(--line);padding:16px 0}#c-l h2{overflow-wrap:break-word;white-space:pre-line}#c-l :is(ul,ol){margin:0 0 10px;padding-inline-start:22px}#c-l li{max-width:68ch}#c-l h3{margin:14px 0 4px}#c-l tbody tr{cursor:auto}
+.warn{border:2px solid var(--hot);border-radius:4px;padding:10px 14px;margin:10px 0}.warn p:last-child{margin:0}
+.src{font-weight:600;white-space:nowrap}
 #msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:4px;z-index:20;max-width:90vw}
 @media(max-width:920px){.two{grid-template-columns:minmax(0,1fr)}aside{border-left:0;padding:0;border-top:2px solid var(--ink);padding-top:16px}[data-v=kreise] aside.has{order:-1;border-top:0;border-bottom:2px solid var(--ink);padding:0 0 20px}}
 @media(max-width:760px){h1{font-size:32px}nav{gap:2px;overflow-x:auto}nav button{flex:none;padding:10px 7px;font-size:15px;white-space:nowrap}#map:not(.neb){min-width:600px}form label,form label.w3{grid-column:span 3}.fil{grid-template-columns:1fr 1fr}.fil input{grid-column:1/-1}
@@ -80,12 +84,12 @@ pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
 <header><div>
 <div class="top"><h1>Leitungsplan</h1>
 <div id="sf"><input id="q" type="search" autocomplete="off" placeholder="ID oder Name, z. B. W015 oder HV-12" aria-label="ID oder Name suchen"><button id="scan" type="button">Etikett scannen</button><input id="foto" type="file" accept="image/*" capture="environment" hidden><div id="hits" hidden></div></div></div>
-<nav role="tablist"><button role="tab" id="t-plan" data-v="plan">Hausplan</button><button role="tab" id="t-leitungen" data-v="leitungen">Leitungen</button><button role="tab" id="t-kreise" data-v="kreise">Stromkreise</button><button role="tab" id="t-neu" data-v="neu">Neu anlegen</button><button role="tab" id="t-verlauf" data-v="verlauf" hidden>Zeitverlauf</button></nav>
+<nav role="tablist"><button role="tab" id="t-plan" data-v="plan">Hausplan</button><button role="tab" id="t-leitungen" data-v="leitungen">Leitungen</button><button role="tab" id="t-kreise" data-v="kreise">Stromkreise</button><button role="tab" id="t-neu" data-v="neu">Neu anlegen</button><button role="tab" id="t-fragen" data-v="fragen" hidden>Fragen</button><button role="tab" id="t-verlauf" data-v="verlauf" hidden>Zeitverlauf</button></nav>
 </div></header>
 <main>
 <div class="two" id="wrap">
 <div>
-<form id="imp" hidden><div><h2 id="i-h">Daten einspielen</h2><p><span id="i-t">Die Datenbank ist noch leer.</span> Wähle <b>daten.json</b> und <b>grundriss.json</b> zusammen aus. Für das 3D-Modell nimm <b>haus-im-zeitverlauf.html</b> und <b>leitungen.json</b> dazu, sie gehen auch allein.</p></div><label class="w6">Dateien<input id="i-f" type="file" accept=".json,.html" multiple></label><div id="i-r"></div><div class="bar"><button class="main" id="i-b">Daten einspielen</button><button type="button" id="i-x" hidden>Abbrechen</button><span id="i-e" role="alert"></span></div></form>
+<form id="imp" hidden><div><h2 id="i-h">Daten einspielen</h2><p><span id="i-t">Die Datenbank ist noch leer.</span> Wähle <b>daten.json</b> und <b>grundriss.json</b> zusammen aus. Für das 3D-Modell nimm <b>haus-im-zeitverlauf.html</b> und <b>leitungen.json</b> dazu, für die Fragen <b>wissen.json</b>. Diese drei gehen auch allein.</p></div><label class="w6">Dateien<input id="i-f" type="file" accept=".json,.html" multiple></label><div id="i-r"></div><div class="bar"><button class="main" id="i-b">Daten einspielen</button><button type="button" id="i-x" hidden>Abbrechen</button><span id="i-e" role="alert"></span></div></form>
 <section id="v-plan">
 <div class="bar" id="floors"></div>
 <div class="bar" id="layers" role="group" aria-label="Leitungsarten ein- und ausblenden"></div>
@@ -130,6 +134,12 @@ pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
 </form>
 <h3 id="dh">Hier angelegt, noch nicht im Repo</h3><div id="drafts" class="list"></div>
 </section>
+<section id="v-fragen" hidden>
+<div id="c-l" role="log" aria-label="Gespräch"></div>
+<form id="cform"><label class="w6">Frage zum Haus<textarea id="c-f" rows="3" maxlength="2000" placeholder="Welche Leitungen liegen in der Wand zwischen Küche und Wohnzimmer?"></textarea></label>
+<div class="bar"><button class="main" id="c-b">Frage stellen</button><button type="button" id="c-n" hidden>Neues Gespräch</button><span id="c-e" role="alert"></span></div>
+<div><p class="note">Deine Frage und die dazu gefundenen Auszüge gehen an Anthropic. Die Antwort kann falsch sein, prüfe sie an den Quellen.</p></div></form>
+</section>
 </div>
 <aside id="side" aria-live="polite"></aside>
 </div><section id="v-verlauf" hidden><iframe id="vf" title="Haus im Zeitverlauf, 3D-Modell"></iframe></section><p id="exp" class="note" style="margin-top:32px" hidden><a href="api/export.zip" download>Alle Daten als ZIP herunterladen</a> · <a href="#" id="neuein">Mit neuen Dateien abgleichen</a><br><span id="exs"></span></p></main><div id="msg" role="status" hidden></div>
@@ -139,7 +149,7 @@ pre{overflow-x:auto;background:var(--soft);padding:12px;font-size:13px}
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),norm=s=>String(s).toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g,'');
 const idb=(id,t)=>`<button type="button" class="id" data-go="${esc(id)}">${esc(t||id)}</button>`;
-let IM3D=new Set();const V3='verlauf/haus-im-zeitverlauf.html',VS=['plan','leitungen','kreise','neu','verlauf'];let D,GEO,view='plan',floor='ALLE',sel='',edit=false,scanMsg='',ed='';
+let IM3D=new Set();const V3='verlauf/haus-im-zeitverlauf.html',VS=['plan','leitungen','kreise','neu','fragen','verlauf'];let D,GEO,view='plan',floor='ALLE',sel='',edit=false,scanMsg='',ed='';
 const Z={drafts:{},pos:{},notes:{}},COL={drafts:'entwuerfe',pos:'lage',notes:'notizen'};
 let db=null,ready=false,tm;
 const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('msg').hidden=true,4200)};
@@ -303,6 +313,7 @@ function side(){
  const s=$('side');s.className=sel?'has':'';let h='';const k=K(sel),w=W(sel),g=G(sel),o=O(sel);
  if(bea&&(bea.id!==sel||view==='neu'))bea=null;if(bea){if(!$('bform')||$('bform').dataset.id!==sel){s.innerHTML=beaForm();$('bform').dataset.id=sel}return}
  if(view==='neu'){s.innerHTML=$('n-w').value==='strom'?preview():lpreview();return}
+ s.hidden=view==='fragen'&&!sel;if(s.hidden){s.innerHTML='';return}
  if(!sel){const b=D.kreise.filter(k=>k.status==='Bestand').length;
   const ohne=D.lage.filter(l=>pos(l.objekt).x==null);h=`<h2>${alleL().length} Leitungen, ${D.orte.filter(o=>o.art==='Verteiler').length} Verteiler, ${alleKreise().filter(k=>!frei(k)).length} Stromkreise</h2><p>Tippe im Plan auf einen Verteiler oder eine Leitung, oder gib oben eine ID ein.</p>${ohne.length?`<h3>Noch ohne Platz im Plan</h3><div class="list">${ohne.map(l=>`<div>${idb(l.objekt)}<span>${esc(O(l.objekt).name)}</span></div>`).join('')}</div>`:''}<h3>Verteiler</h3><div class="list">${D.orte.filter(o=>o.art==='Verteiler').map(o=>`<div>${idb(o.kuerzel)}<span>${esc(o.name)}</span></div>`).join('')}</div>${[...new Set(Object.values(AR).map(x=>x.ortsart))].filter(a=>a&&D.orte.some(o=>o.art===a)).map(a=>`<h3>${a}</h3><div class="list">${D.orte.filter(o=>o.art===a).map(o=>`<div>${idb(o.kuerzel)}<span>${esc(o.name)}</span></div>`).join('')}</div>`).join('')}`}
  else if(o){const p=pos(sel),ks=alleKreise().filter(k=>k.verteiler===sel),z=wege().filter(x=>x.von===sel||x.nach===sel),b=ks.filter(k=>!frei(k)),fr=ks.filter(frei);
@@ -384,12 +395,12 @@ const keep=()=>{try{localStorage.stromForm=JSON.stringify({ed,...vals()})}catch{
 function fill(o){if(o['n-v'])$('n-v').value=o['n-v'];places();FI.slice(1).forEach(i=>{if(o[i]!=null)$(i).value=o[i]});if($('n-p').selectedIndex<0)$('n-p').selectedIndex=0}
 const clear=()=>{ed='';$('form').reset();places();keep()};
 
-function paint(quiet){if(!D)return;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));for(const v of VS)$('v-'+v).hidden=v!==view;$('wrap').dataset.v=view;const vl=view==='verlauf';$('wrap').hidden=vl;if(vl&&!$('vf').src)$('vf').src=V3;
- if(view==='plan'&&!drag)drawMap();if(view==='kreise')table();if(view==='leitungen')ltable();if(view==='neu'){places();drafts();art()}side()}
+function paint(quiet){if(!D)return;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));$('t-'+view).parentNode.scrollLeft=$('t-'+view).offsetLeft-60;for(const v of VS)$('v-'+v).hidden=v!==view;$('wrap').dataset.v=view;const vl=view==='verlauf';$('wrap').hidden=vl;if(vl&&!$('vf').src)$('vf').src=V3;
+ if(view==='plan'&&!drag)drawMap();if(view==='kreise')table();if(view==='leitungen')ltable();if(view==='neu'){places();drafts();art()}if(view==='fragen')chatMalen();side()}
 function go(id,push=true){sel=id;$('hits').hidden=true;if(id){if(view==='neu'||view==='verlauf')view='plan';
   const f=focus();if(floor!=='ALLE'&&view==='plan'){const l=O(id)&&M.lage[id]?pos(id).geschoss:f.fl;if(l&&l!==floor&&!(floor==='GS'&&(id===PL.haupt||auf(l))))floor=l;}}
  if(push)try{history.replaceState(null,'','#'+(id||view))}catch{location.hash=id||view}paint();if(id&&innerWidth<=920)$('side').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
-function hash(){let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch{}if(VS.includes(h)&&(h!=='verlauf'||SRV&&D.modell)){view=h;sel='';paint()}else if(h){const r=find(h)[0];go(r&&r.p<2?r.id:h,false)}else paint()}
+function hash(){let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch{}if(VS.includes(h)&&(h!=='verlauf'||SRV&&D.modell)&&(h!=='fragen'||D.chat)){view=h;sel='';paint()}else if(h){const r=find(h)[0];go(r&&r.p<2?r.id:h,false)}else paint()}
 let drag=null;
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-floor],[data-v],[data-ed],[data-led],[data-rm],[data-new],[data-art],[data-bea],button');if(!e.target.closest('#sf'))$('hits').hidden=true;if(!t)return;const d=t.dataset;
  if(d.art){d.art==='alle'?an.clear():an.has(d.art)?an.delete(d.art):an.add(d.art);try{localStorage.leitFilter=JSON.stringify([...an])}catch{}paint();$('layers').querySelector(`[data-art=${d.art}]`)?.focus()}
@@ -435,7 +446,30 @@ $('form').addEventListener('input',e=>{if(e.target.id==='n-v')places();if(e.targ
 $('form').addEventListener('submit',async e=>{e.preventDefault();const b=build(),k=b.kreis;const miss=[!k.id&&'Platz',!k.bezeichnung&&'Bezeichnung'].filter(Boolean);if(miss.length){$('err').textContent='Bitte ausfüllen: '+miss.join(', ');$(k.id?'n-b':'n-p').focus();return}
  $('save').disabled=true;const alt=ed;const ok=await tryDo(async()=>{await store.put('drafts',k.id,b);if(!SRV&&alt&&alt!==k.id)await store.del('drafts',alt)},`${k.id} und ${b.kabel.id} angelegt`);$('save').disabled=false;if(ok){if(!SRV)Z.drafts[k.id]=b;if(alt&&alt!==k.id)delete Z.drafts[alt];clear();view='kreise';go(k.id)}});
 addEventListener('hashchange',hash);
-const laden=d=>{D=d;if(d.notizen)Z.notes=d.notizen;M.kabel=Object.fromEntries(d.kabel.map(x=>[x.id,x]));M.rohre=Object.fromEntries(d.rohre.map(x=>[x.id,x]));M.geraete=Object.fromEntries(d.geraete.map(x=>[x.id,x]));M.orte=Object.fromEntries(d.orte.map(x=>[x.kuerzel,x]));M.lage=Object.fromEntries(d.lage.map(x=>[x.objekt,x]))};
+
+/* Fragen: Das Gespräch hält die Seite, der Server beantwortet im Hintergrund. Die Antwort ist Text eines Modells, deshalb erst maskieren. */
+let CH=[],chAlt='',chTm;try{CH=JSON.parse(sessionStorage.leitChat||'[]')}catch{}
+const chOffen=()=>CH.find(c=>c.id&&!c.fertig),chSichern=()=>{try{sessionStorage.leitChat=JSON.stringify(CH)}catch{}};
+function md(t,q){const Q=Object.fromEntries(q.map(x=>[x.id,x])),re=q.length&&new RegExp('(?<![\\w&#-])('+q.map(x=>x.id.replace(/[^\wÄÖÜ]/g,'\\$&')).sort((a,b)=>b.length-a.length).join('|')+')(?![\\w-])','g');
+ const z=s=>{s=esc(s);if(re)s=s.replace(/\[([^\[\]]*)\]/g,(a,b)=>b.search(re)>=0?b:a).replace(re,i=>quelle(Q[i]));return s.replace(/`([^`]+)`/g,'$1').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])/g,'<i>$1</i>')};
+ let h='',art='';const zu=n=>{if(art!==n){if(art)h+=art==='table'?'</tbody></table></div>':`</${art}>`;art=n;if(n)h+=n==='table'?'<div class="scroll"><table><tbody>':`<${n}>`}};
+ for(const l of t.replace(/[\u2010\u2011]/g,'-').split('\n')){let m;if(!l.trim())continue;
+  if(m=/^\s*[-*•]\s+(.*)/.exec(l)){zu('ul');h+=`<li>${z(m[1])}</li>`}else if(m=/^\s*(\d+)[.)]\s+(.*)/.exec(l)){zu('ol');h+=`<li value="${m[1]}">${z(m[2])}</li>`}
+  else if(/^\s*\|/.test(l)){if(/^[\s|:-]+$/.test(l))continue;const k=art!=='table'?'th':'td';zu('table');h+='<tr>'+l.trim().replace(/^\||\|$/g,'').split('|').map(c=>`<${k}>${z(c.trim())}</${k}>`).join('')+'</tr>'}
+  else if(/^\s*(---+|\*\*\*+)\s*$/.test(l))zu('');else if(m=/^\s*#{1,6}\s+(.*)/.exec(l)){zu('');h+=`<h3>${z(m[1])}</h3>`}else{zu('');h+=`<p>${z(l)}</p>`}}
+ zu('');return h}
+const quelle=x=>['leitung','stromkreis','geraet'].includes(x.art)&&(L(x.id)||K(x.id)||G(x.id))?idb(x.id):`<span class="src" title="${esc(x.titel)}">${esc(x.id)}</span>`;
+function chatMalen(){const fehlt=D.chat?.fehlt,o=chOffen();$('c-b').disabled=!!fehlt||!!o;$('c-f').disabled=!!fehlt;$('c-n').hidden=!CH.length;$('c-n').disabled=!!o;if(fehlt)$('c-e').textContent=fehlt;else if(chAlt)$('c-e').textContent='';chAlt=fehlt||'';
+ const h=CH.map(c=>`<article><h2>${esc(c.frage)}</h2>${c.fehler?`<div class="warn"><p>${esc(c.fehler)}</p></div>`:!c.fertig?`<p class="note">${esc(c.schritte?.at(-1)||'Liest die Frage')} …</p>`:
+  `${c.warnungen.length?`<div class="warn">${c.warnungen.map(w=>`<p>${esc(w)}</p>`).join('')}</div>`:''}${md(c.antwort,c.quellen)}${c.quellen.length?`<h3>Quellen</h3><div class="list">${c.quellen.map(q=>`<div>${quelle(q)}<span>${esc(q.titel)}</span></div>`).join('')}</div>`:''}<p class="note" style="margin-top:12px">${esc([c.modell,Math.round(c.sekunden)+' Sekunden',c.kosten!=null&&'etwa '+(c.kosten*100).toLocaleString('de-DE',{maximumFractionDigits:1})+' US-Cent'].filter(Boolean).join(', '))}</p>`}</article>`).join('');
+ if($('c-l').dataset.h!==h){$('c-l').innerHTML=h;$('c-l').dataset.h=h}if(o&&!chTm)chatWarten(o)}
+function chatWarten(c,fehl=0){chTm=setTimeout(async()=>{let r,weg=false;try{const a=await fetch('api/chat/'+c.id,{cache:'no-store'});r=await a.json();weg=a.status===404;if(!a.ok&&!weg)throw 0}catch{if(fehl<30){chatWarten(c,fehl+1);return}r={fehler:'Die App antwortet nicht mehr. Lade die Seite neu.'};weg=true}
+ Object.assign(c,weg?{fehler:r.fehler}:r);if(c.fehler)c.fertig=true;chSichern();chTm=0;if(!c.fertig)chatWarten(c);if(view==='fragen')chatMalen();else if(c.fertig)say('Die Antwort auf deine Frage ist da.')},1000)}
+$('cform').addEventListener('submit',async e=>{e.preventDefault();const f=$('c-f').value.trim();if(!f){$('c-e').textContent='Bitte schreib erst eine Frage.';$('c-f').focus();return}if(chOffen()||$('c-b').disabled)return;$('c-e').textContent='';$('c-b').disabled=true;
+ try{const r=await api('chat',{frage:f,verlauf:CH.filter(c=>c.antwort).slice(-6).map(c=>({frage:c.frage,antwort:c.antwort}))});CH.push({id:r.id,frage:f,schritte:[]});chSichern();$('c-f').value='';chatMalen();$('c-l').lastElementChild.scrollIntoView({block:'nearest'})}catch(x){$('c-e').textContent=x.message;$('c-b').disabled=false}});
+$('c-f').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(hover:hover)').matches){e.preventDefault();$('cform').requestSubmit()}});
+$('c-n').addEventListener('click',()=>{CH=[];chSichern();sel='';paint();$('c-f').focus()});
+const laden=d=>{D=d;$('t-fragen').hidden=!d.chat;if(d.notizen)Z.notes=d.notizen;M.kabel=Object.fromEntries(d.kabel.map(x=>[x.id,x]));M.rohre=Object.fromEntries(d.rohre.map(x=>[x.id,x]));M.geraete=Object.fromEntries(d.geraete.map(x=>[x.id,x]));M.orte=Object.fromEntries(d.orte.map(x=>[x.kuerzel,x]));M.lage=Object.fromEntries(d.lage.map(x=>[x.objekt,x]))};
 const lies=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u);return r.json()});
 $('neuein').addEventListener('click',async e=>{e.preventDefault();try{einspielen(await api('daten'))}catch(x){say('Server nicht erreichbar: '+x.message)}});$('i-x').addEventListener('click',()=>location.reload());
 function einspielen(neu){if(neu){const e=neu.eigene||[];$('i-h').textContent='Mit den Dateien abgleichen';$('i-t').textContent=`Neues aus den Dateien kommt dazu, deine Änderungen in der App bleiben. ${e.length?`In der App anders als in den zuletzt eingespielten Dateien: ${e.join(', ')}.`:'In der App wurde seit dem letzten Mal nichts geändert.'}`;$('i-x').hidden=false;$('i-b').textContent='Vergleichen';$('i-b').dataset.neu=1;$('exp').hidden=true;scrollTo(0,0)}for(const v of VS)$('v-'+v).hidden=true;document.querySelector('nav').hidden=$('sf').hidden=$('side').hidden=true;$('imp').hidden=false;document.querySelector('header').style.paddingBottom='20px'}
@@ -449,14 +483,15 @@ function abgZeigen(r){const wert=(w,v)=>{if(v===''||v==null)return w.art==='gelo
 $('i-f').addEventListener('change',()=>{abg=null;$('i-r').innerHTML=$('i-e').textContent='';if($('i-b').dataset.neu)$('i-b').textContent='Vergleichen'});
 $('i-r').addEventListener('change',e=>{if(abg&&e.target.type==='radio'){abg.loesung[e.target.name]=e.target.value;$('i-e').textContent=''}});
 $('imp').addEventListener('submit',async e=>{e.preventDefault();const b=$('i-b'),f=[...$('i-f').files],n=x=>f.find(y=>y.name===x),neu=b.dataset.neu,lj=async x=>{try{return JSON.parse(await n(x).text())}catch{throw Error(x+' ist kein gültiges JSON')}};$('i-e').textContent='';
- const d2=n('daten.json')&&n('grundriss.json'),mo=n('haus-im-zeitverlauf.html')||n('leitungen.json'),fremd=f.filter(x=>!['daten.json','grundriss.json','haus-im-zeitverlauf.html','leitungen.json'].includes(x.name));
+ const d2=n('daten.json')&&n('grundriss.json'),mo=n('haus-im-zeitverlauf.html')||n('leitungen.json'),wi=n('wissen.json'),fremd=f.filter(x=>!['daten.json','grundriss.json','haus-im-zeitverlauf.html','leitungen.json','wissen.json'].includes(x.name));
  if(fremd.length){$('i-e').textContent='Unbekannte Datei: '+fremd.map(x=>x.name).join(', ');return}
- if(!d2&&(!neu||n('daten.json')||n('grundriss.json')||!mo)){$('i-e').textContent='Wähle daten.json und grundriss.json zusammen aus.';return}
+ if(!d2&&(!neu||n('daten.json')||n('grundriss.json')||!mo&&!wi)){$('i-e').textContent='Wähle daten.json und grundriss.json zusammen aus.';return}
  if(abg&&abg.r.widersprueche.some(w=>!abg.loesung[w.schluessel])){$('i-e').textContent='Entscheide bitte erst alle Widersprüche.';return}
  b.disabled=true;try{const m=mo&&{...(n('haus-im-zeitverlauf.html')?{html:await n('haus-im-zeitverlauf.html').text()}:{}),...(n('leitungen.json')?{leitungen:await lj('leitungen.json')}:{})};
+  const wj=wi&&await lj('wissen.json');
   if(d2){const d={daten:await lj('daten.json'),grundriss:await lj('grundriss.json')};
    if(!neu)await api('import',d);else{const erst=!abg;abg||={loesung:{}};const r=abg.r=await api('abgleich',{...d,loesung:abg.loesung,fertig:!erst});if(!r.fertig){abgZeigen(r);b.disabled=false;return}}}
-  if(m)await api('modell',m);location.reload()}catch(x){$('i-e').textContent='Nicht eingespielt: '+x.message;b.disabled=false}});
+  if(m)await api('modell',m);if(wj)await api('wissen',{wissen:wj});location.reload()}catch(x){$('i-e').textContent='Nicht eingespielt: '+x.message;b.disabled=false}});
 (async()=>{artenLaden(await lies('arten.json'));let s=null;try{s=await api('daten')}catch{}if(s?.server){SRV=true;if(s.leer){einspielen();return}}const[d,g]=await Promise.all([SRV?s:lies('daten.json'),lies(SRV?'api/grundriss':'grundriss.json')]);laden(d);GEO=g.geschosse;planLaden(g);
  if(SRV){$('exp').hidden=false;$('t-verlauf').hidden=!d.modell;IM3D=new Set(d.modell?d.im_modell:[]);$('exs').textContent=[d.export?.dateien&&'Dateien: '+d.export.dateien,d.export?.git&&'Git: '+d.export.git].filter(Boolean).join('. ');document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!drag)store.neu().catch(()=>{})})}
  const vs=d.orte.filter(o=>o.art==='Verteiler');$('f-v').innerHTML='<option value="">Alle Verteiler</option>'+vs.map(o=>`<option value="${esc(o.kuerzel)}">${esc(o.kuerzel)}, ${esc(o.name)}</option>`).join('');

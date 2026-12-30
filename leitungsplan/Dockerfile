@@ -8,7 +8,7 @@ LABEL io.hass.version="${BUILD_VERSION}" io.hass.type="app" io.hass.arch="${BUIL
 RUN apk add --no-cache git tzdata
 
 WORKDIR /app
-COPY server.py abgleich.py ./
+COPY server.py abgleich.py chat.py ./
 COPY www ./www
 
 CMD ["python", "-u", "server.py"]
