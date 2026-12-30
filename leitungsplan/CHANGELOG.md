@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.13.0
+
+- Oberfläche überarbeitet, Bedienung und Daten bleiben gleich.
+- Der Hausplan sitzt in einem Rahmen wie ein Zeichenblatt: Geschosse und Leitungsarten oben, die Legende gezeichnet darunter. Steht der Filter auf „Alles“, sind alle Leitungsarten in voller Farbe zu sehen.
+- Die Einzelheiten rechts bleiben beim Blättern in langen Listen stehen.
+- Listen: Kopfzeile bleibt oben stehen, die gewählte Zeile ist gelb markiert, der Stand hat ein Zeichen (voll für Bestand, gestrichelt für geplant, leer für Reserve), offene Angaben treten zurück.
+- Handy: Jeder Eintrag einer Liste beginnt mit ID und Bezeichnung, Geschosse und Leitungsarten lassen sich in einer Zeile wischen.
+- Ruhigere Knöpfe und Auswahlfelder, auch im dunklen Modus.
+
 ## 0.12.1
 
 - Ein einzelnes kleines Gerät auf einem Fachboden wird nicht mehr über die ganze Rackbreite gezeichnet.
