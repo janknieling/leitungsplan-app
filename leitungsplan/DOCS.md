@@ -14,7 +14,9 @@ Netzgeräte bekommen eine ID aus Rack und Kennbuchstabe: `NS-X01` Patchfeld, `NS
 
 ## Netzwerk
 
-Der Reiter „Netzwerk“ zeigt jedes Rack von vorn. Ein Tipp auf eine freie Höheneinheit legt dort ein Gerät an, ein Tipp auf einen Port zeigt seinen Weg.
+Der Reiter „Netzwerk“ zeigt jedes Rack von vorn. Geräte sitzen auf ihren Höheneinheiten, belegte Ports sind farbig. Ein Tipp auf ein Gerät zeigt Einzelheiten und alle Ports groß, ein Tipp auf einen Port seinen Weg. Auf dem Telefon tippst du zuerst auf das Gerät. Auf einer freien Höheneinheit baust du ein vorhandenes Gerät ein oder legst ein neues an.
+
+Fachböden, Bürstenleisten, Kabelführungen, Steckdosenleisten und Blenden brauchen keine ID. Sie stehen am Rack unter „Zubehör“, jeweils mit ihrer Höheneinheit davor: `3 Fachboden, 11 Bürstenleiste, 5-6 Blende`. Kleine Geräte wie NAS oder Raspberry Pi dürfen sich eine Höheneinheit teilen und stehen dann nebeneinander, auch auf einem Fachboden.
 
 - **Festes Kabel:** liegt in der Wand und hat eine `W`-Nummer. Seine beiden Enden stehen im Kabel selbst unter „Von“ und „Nach“. Am Port trägst du die Nummer ein oder `neu`, dann vergibt die App die nächste.
 - **Patchkabel:** verbindet zwei Ports direkt und hat keine Nummer. Ein Eintrag an einem Ende reicht. Ist der Port am Gerät unbekannt, genügt die Geräte-ID.
@@ -64,7 +66,7 @@ Grundrisse und Verläufe ändert die App nicht, da gilt immer die Datei.
 
 Die Abschnitte `orte`, `geraete`, `kreise`, `kabel`, `rohre` und `lage` sind Listen. Die Spalten stehen am Anfang von `abgleich.py`, die erste ist jeweils der Schlüssel. Fehlende Felder bleiben leer. `wege` enthält Verläufe im 2D-Plan: `kabel`, `von`, `nach` und `punkte` als `[Geschoss, x, y]`. Ohne Eintrag zeichnet die App eine gerade Verbindung.
 
-Freiwillig sind `racks`, `netzgeraete` und `ports`. Fehlt einer davon, bleibt er in der App, wie er ist. `he` ist die unterste belegte Höheneinheit, `ports` eine Liste wie `24` oder `8, SFP1, SFP2`. In `ports` stehen nur Ports, zu denen es etwas zu sagen gibt. `patch` ist der Port oder das Gerät am Patchkabel, `ziel` freier Text, `status` ist `belegt`, `reserviert`, `frei` oder leer.
+Freiwillig sind `racks`, `netzgeraete` und `ports`. Fehlt einer davon, bleibt er in der App, wie er ist. `einbau` ist das Zubehör eines Racks, `he` bei Geräten die unterste belegte Höheneinheit, `ports` eine Liste wie `24` oder `8, SFP1, SFP2`. In `ports` stehen nur Ports, zu denen es etwas zu sagen gibt. `patch` ist der Port oder das Gerät am Patchkabel, `ziel` freier Text, `status` ist `belegt`, `reserviert`, `frei` oder leer.
 
 ### grundriss.json
 

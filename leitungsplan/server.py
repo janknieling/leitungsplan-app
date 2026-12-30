@@ -59,6 +59,7 @@ def einrichten():
         if db.execute('PRAGMA user_version').fetchone()[0] > SCHEMA_VERSION: sys.exit('Die Datenbank stammt von einer neueren Version der App.')
         for t, (_, sp) in TABELLEN.items():
             db.execute(f'CREATE TABLE IF NOT EXISTS {t} ({", ".join(s + (" REAL" if s in ZAHLEN else " TEXT NOT NULL DEFAULT \'\'") + (" PRIMARY KEY" if i == 0 else "") for i, s in enumerate(sp))})')
+        if 'einbau' not in [s[1] for s in db.execute('PRAGMA table_info(racks)')]: db.execute("ALTER TABLE racks ADD COLUMN einbau TEXT NOT NULL DEFAULT ''")  # 0.12.0
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
@@ -172,7 +173,7 @@ def ersetzen(db, E, B, wege, grundriss):
     """Ganzen Bestand schreiben. B ist der neue gemeinsame Stand."""
     for t, (_, sp) in TABELLEN.items():
         db.execute(f'DELETE FROM {t}')
-        db.executemany(f'INSERT INTO {t} VALUES ({",".join("?" * len(sp))})', [[z[s] for s in sp] for z in E[t].values()])
+        db.executemany(f'INSERT INTO {t} ({",".join(sp)}) VALUES ({",".join("?" * len(sp))})', [[z[s] for s in sp] for z in E[t].values()])
     db.execute('DELETE FROM wege')
     db.executemany('INSERT INTO wege (kabel, daten) VALUES (?,?)', [(text(w.get('kabel')), json.dumps(w, ensure_ascii=False)) for w in wege])
     for n, d in (('grundriss', grundriss), ('basis', B)): db.execute('INSERT OR REPLACE INTO ablage VALUES (?,?)', (n, json.dumps(d, ensure_ascii=False)))
@@ -350,9 +351,14 @@ def rack(db, b, wer):
     alt = hole(db, 'racks', o)
     if b.get('neu') and alt: raise Fehler(f'{o} ist schon ein Rack', 409)
     if not b.get('neu') and not alt: raise Fehler(f'{o} gibt es nicht', 404)
-    neu = {s: text(b[s]) for s in ('he', 'zaehlung', 'offen') if s in b}
+    neu = {s: text(b[s]) for s in ('he', 'zaehlung', 'einbau', 'offen') if s in b}
+    if 'zaehlung' in neu: neu['zaehlung'] = neu['zaehlung'].removeprefix('von ')
     he = ganz(neu.get('he', (alt or {}).get('he', '')), 'Höheneinheiten', 1, 60)
     if neu.get('zaehlung', '') not in ('', 'unten', 'oben'): raise Fehler('Zählung: unten oder oben')
+    for x in filter(None, (x.strip() for x in neu.get('einbau', '').split(','))):
+        m = re.fullmatch(r'(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s+\S.*', x)
+        if not m: raise Fehler(f'Zubehör: „{x}“ braucht vorn die Höheneinheit, zum Beispiel 3 Fachboden')
+        if not 1 <= int(m[1]) <= int(m[2] or m[1]) <= (he or 60): raise Fehler(f'Zubehör: „{x}“ passt nicht ins Rack')
     oben = max((max(belegte_he(z), default=0) for z in liste(db, 'netzgeraete') if z['ort'] == o), default=0)
     if he and oben > he: raise Fehler(f'HE {oben} ist belegt, das Rack kann nicht kleiner sein')
     if not hole(db, 'orte', o):
@@ -385,6 +391,7 @@ def netzgeraet(db, b, wer):
     if he and not R: raise Fehler('Höheneinheiten gibt es nur in einem Rack')
     if he and he + (h or 1) - 1 > hoechst: raise Fehler(f'Das Gerät ragt über HE {hoechst} hinaus')
     for x in liste(db, 'netzgeraete'):
+        if NETZ[z['art']].get('klein') and NETZ.get(x['art'], {}).get('klein'): continue  # stehen nebeneinander auf dem Fachboden
         if he and x['id'] != i and x['ort'] == z['ort'] and (d := belegte_he(x) & belegte_he(z)): raise Fehler(f"HE {min(d)} ist schon mit {x['id']} belegt", 409)
     namen = portnamen(z['ports'])
     if i:

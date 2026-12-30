@@ -22,10 +22,15 @@
  {"name": "Dose", "kuerzel": "ND", "passiv": true},
  {"name": "Switch", "kuerzel": "K"},
  {"name": "Router", "kuerzel": "K"},
+ {"name": "Gateway", "kuerzel": "K"},
  {"name": "Server", "kuerzel": "K"},
- {"name": "Access Point", "kuerzel": "K"},
- {"name": "Kamera", "kuerzel": "K"},
+ {"name": "NAS", "kuerzel": "K", "klein": true},
+ {"name": "Einplatinenrechner", "kuerzel": "K", "klein": true},
+ {"name": "Glasfasermodem", "kuerzel": "K", "klein": true},
+ {"name": "Powerline-Adapter", "kuerzel": "K", "klein": true},
+ {"name": "Access Point", "kuerzel": "K", "klein": true},
+ {"name": "Kamera", "kuerzel": "K", "klein": true},
  {"name": "USV", "kuerzel": "G"},
- {"name": "Sonstiges", "kuerzel": "K"}
+ {"name": "Sonstiges", "kuerzel": "K", "klein": true}
 ]
 }
