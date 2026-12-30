@@ -11,15 +11,15 @@ Bei Widersprüchen bleibt dann der Stand im Repo, entschieden wird in der App.
 Kennung eines Datenstands zum Vergleich mit der Anzeige in der App:
     python3 abgleich.py --kennung <ZIP oder Ordner mit den Dateien zum Einspielen>
 """
-import csv, hashlib, io, json, pathlib, re, sys, zipfile
+import csv, hashlib, io, json, pathlib, random, re, sys, zipfile
 
 # Spalten in der Reihenfolge der CSV-Dateien. Erste Spalte ist der Schlüssel.
 TABELLEN = {
     'orte': ('orte', 'kuerzel name art bemerkung'),
     'geraete': ('betriebsmittel', 'id ort feld reihe platz te art bezeichnung typ daten pole aussenleiter speisung speisung_sicher stellung beleg offen'),
     'kreise': ('stromkreise', 'id verteiler bezeichnung ziel geraete kabel aussenleiter ziel_sicher status beleg offen'),
-    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex'),
-    'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv'),
+    'kabel': ('kabel', 'id bezeichnung kurz von nach typ adern querschnitt_mm2 laenge_m aussen_mm stromkreis status etikett etikett_am beleg offen gewerk duplex alt'),
+    'rohre': ('rohre', 'id gewerk bezeichnung kurz von nach material dn gefaelle_prozent laenge_m status etikett etikett_am beleg offen archiv alt'),
     'lage': ('lage', 'objekt geschoss x y x_schema y_schema sicher hinweis'),
     'racks': ('racks', 'ort he zaehlung einbau beleg offen'),
     'netzgeraete': ('netzgeraete', 'id ort geschoss raum art bezeichnung typ bauart ports he he_hoehe auflegung status beleg offen'),
@@ -31,18 +31,56 @@ FREIWILLIG = {'racks', 'netzgeraete', 'ports'}
 ZAHLEN = {'x', 'y', 'x_schema', 'y_schema'}
 
 
+# Nummern: zwei Buchstaben für die Art, dann drei zufällige Stellen. Die erste ist 1 bis 9, danach 0 bis 9 und A bis Z ohne I und O,
+# mindestens ein Buchstabe. So gleicht keine einer Nummer von früher. Bis 0.14 hießen Leitungen W001 oder TW001.
+ZEICHEN = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+
+def kuerzel_von(i):
+    """'NC3T4' wird zu 'NC', 'W012' zu 'W'. None, wenn es keine Leitungsnummer ist."""
+    m = re.fullmatch(f'([A-Z]{{2}})[1-9][{ZEICHEN}]{{2}}|([A-Z]{{1,2}})\\d{{3,}}', i)
+    return m and (m[1] or m[2])
+
+
+def neue_nummer(k, vergeben):
+    """Freie Nummer ziehen, möglichst eine, die sich von jeder vergebenen in zwei Stellen unterscheidet. Ein Tippfehler trifft dann kein anderes Kabel."""
+    da = {i for i in vergeben if i.startswith(k)}
+    if k == 'W': return f"W{1 + max((int(i[1:]) for i in da if i[1:].isdigit()), default=0):03d}"
+    frei = [n for a in ZEICHEN[1:10] for b in ZEICHEN for c in ZEICHEN if not (b + c).isdigit() and (n := k + a + b + c) not in da]
+    if not frei: raise ValueError(f'Für {k} ist keine Nummer mehr frei')
+    nah = {i[:p] + '_' + i[p + 1:] for i in da if len(i) == 5 for p in (2, 3, 4)}
+    return random.choice([n for n in frei if not any(n[:p] + '_' + n[p + 1:] in nah for p in (2, 3, 4))] or frei)
+
+
+def umbenennen(S, um):
+    """Leitungen in einem Stand umbenennen, samt allen Verweisen"""
+    n = lambda i: um.get(i, i)
+    for t in ('kabel', 'rohre'):
+        S[t] = {n(i): {**z, 'id': n(i), 'von': n(z['von']), 'nach': n(z['nach']), **({'duplex': n(z['duplex'])} if t == 'kabel' else {})} for i, z in S[t].items()}
+    S['kreise'] = {i: {**z, 'kabel': n(z['kabel'])} for i, z in S['kreise'].items()}
+
+
 def auffuellen(S):
     """Zeilen aus älteren Versionen kennen neue Spalten noch nicht"""
     return {t: {i: {s: z.get(s, None if s in ZAHLEN else '') for s in sp} for i, z in S.get(t, {}).items()} for t, (_, sp) in TABELLEN.items()}
 
 
-def zusammen(B, A, D, loesung=None, letzte=None):
+def zusammen(B, A, D, loesung=None, vergeben=()):
     """B gemeinsamer Stand, A App, D Dateien, je {tabelle: {id: zeile}}. loesung: {schluessel: 'app' | 'datei' | 'neu' | 'offen'}.
-    letzte: höchste je vergebene Nummer je Kürzel, wird fortgeschrieben. Gibt (Ergebnis, Bericht) zurück."""
-    loesung, letzte = loesung or {}, letzte if letzte is not None else {}
+    vergeben: Nummern, die es früher schon gab. Gibt (Ergebnis, Bericht) zurück."""
+    loesung, vergeben = loesung or {}, set(vergeben)
     B = auffuellen(B)
     A = {t: {i: dict(z) for i, z in A[t].items()} for t in TABELLEN}
+    # Neue Nummern aus den Dateien zuerst übernehmen, sonst stünde jede Leitung doppelt da
+    L = lambda S: {**S['kabel'], **S['rohre']}
+    um = {z['alt']: i for i, z in L(D).items() if z['alt'] and z['alt'] not in L(D) and z['alt'] in {**L(A), **L(B)} and i not in {**L(A), **L(B)}}
+    if um: umbenennen(A, um); umbenennen(B, um)
+    for i in um.values():  # die alte Nummer selbst ist keine Änderung, über die jemand entscheiden muss
+        for S in (A, B):
+            for t in ('kabel', 'rohre'):
+                if i in S[t]: S[t][i]['alt'] = L(D)[i]['alt']
     A0 = {t: dict(A[t]) for t in TABELLEN}
+    for S in (A, B, D): vergeben |= {*L(S), *(z['alt'] for z in L(S).values())}
     offen, neu = [], {}
 
     def frage(art, t, i, feld, app, datei, basis=''):
@@ -62,9 +100,7 @@ def zusammen(B, A, D, loesung=None, letzte=None):
             w = frage('nummer', t, i, '', A[t][i], D[t][i])
             if w in ('app', 'datei'): fest[t, i] = w
             elif w == 'neu':
-                k = re.match(r'[A-Z]+', i)[0]
-                n = 1 + max([letzte.get(k, 0)] + [int(x[len(k):]) for s in (A, D, B) for y in ('kabel', 'rohre') for x in s[y] if re.fullmatch(k + r'\d+', x)])
-                letzte[k] = n; j = neu[i] = f'{k}{n:03d}'
+                j = neu[i] = neue_nummer(kuerzel_von(i) or i[:2], vergeben); vergeben.add(j)
                 A[t] = {(j if x == i else x): ({**z, 'id': j} if x == i else z) for x, z in A[t].items()}
                 for x in ('kabel', 'rohre'):
                     for z in A[x].values():
@@ -121,7 +157,7 @@ def zusammen(B, A, D, loesung=None, letzte=None):
     for i, z in E['kabel'].items(): E['kabel'][i] = {**z, 'stromkreis': an.get(i, '')}
 
     anders = lambda S: sorted({i for t in TABELLEN for i in {*E[t], *S[t]} if E[t].get(i) != S[t].get(i)})
-    return E, {'aus_datei': anders(A0), 'aus_app': anders(D), 'widersprueche': offen, 'umnummeriert': neu}
+    return E, {'aus_datei': anders(A0), 'aus_app': anders(D), 'widersprueche': offen, 'umnummeriert': neu, 'umbenannt': um}
 
 
 # ---------------------------------------------------------------- Kennung
@@ -184,6 +220,7 @@ def haupt(quelle, ziel, schreiben):
     A = {t: tabelle(t, lambda d: lies(f'daten/{d}.csv')) for t in TABELLEN}
     D = {t: tabelle(t, lambda d: (ziel / f'{d}.csv').read_text(encoding='utf-8')) for t in TABELLEN}
     E, r = zusammen(B, A, D)
+    if r['umbenannt']: print(len(r['umbenannt']), 'Leitungen der App hatten noch die alte Nummer')
     print('Aus der App übernommen:', ', '.join(r['aus_app']) or 'nichts')
     for w in r['widersprueche']: print(f"Widerspruch {w['schluessel']}: App {w['app']!r}, Repo {w['datei']!r}. Repo bleibt, bitte in der App entscheiden.")
     if schreiben:

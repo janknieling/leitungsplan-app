@@ -79,7 +79,7 @@
    "bezeichnung": "Steckdosen Küche",
    "ziel": "Küche",
    "geraete": "HV-F2",
-   "kabel": "W002",
+   "kabel": "ST4PH",
    "status": "Bestand"
   },
   {
@@ -88,7 +88,7 @@
    "bezeichnung": "Licht Bad",
    "ziel": "Bad",
    "geraete": "HV-F3",
-   "kabel": "W003",
+   "kabel": "ST5SY",
    "status": "Bestand"
   },
   {
@@ -100,7 +100,7 @@
  ],
  "kabel": [
   {
-   "id": "W001",
+   "id": "ST2MN",
    "bezeichnung": "Hauptleitung",
    "von": "HAK",
    "nach": "HV",
@@ -112,7 +112,7 @@
    "gewerk": "strom"
   },
   {
-   "id": "W002",
+   "id": "ST4PH",
    "bezeichnung": "Steckdosen Küche",
    "von": "HV",
    "nach": "Küche",
@@ -124,7 +124,7 @@
    "gewerk": "strom"
   },
   {
-   "id": "W003",
+   "id": "ST5SY",
    "bezeichnung": "Licht Bad",
    "von": "HV",
    "nach": "Bad",
@@ -136,7 +136,7 @@
    "gewerk": "strom"
   },
   {
-   "id": "W004",
+   "id": "ST7DT",
    "bezeichnung": "Zuleitung Schuppen",
    "von": "HV",
    "nach": "UV",
@@ -148,7 +148,7 @@
    "gewerk": "strom"
   },
   {
-   "id": "W005",
+   "id": "NC8G9",
    "bezeichnung": "Verbindung Schuppen 1",
    "von": "NH-X01:1",
    "nach": "NU-X01:1",
@@ -161,7 +161,7 @@
    "gewerk": "netzwerk"
   },
   {
-   "id": "W006",
+   "id": "NC3FK",
    "bezeichnung": "Verbindung Schuppen 2",
    "von": "NH-X01:2",
    "nach": "NU-X01:2",
@@ -174,7 +174,7 @@
    "gewerk": "netzwerk"
   },
   {
-   "id": "W007",
+   "id": "NC2FC",
    "bezeichnung": "Netzwerk Zimmer",
    "von": "NH-X01:3",
    "nach": "ND001:1",
@@ -187,7 +187,7 @@
    "gewerk": "netzwerk"
   },
   {
-   "id": "W008",
+   "id": "NC21Q",
    "bezeichnung": "Netzwerk Flur",
    "von": "NH-X01:4",
    "nach": "ND002:1",
@@ -202,7 +202,7 @@
  ],
  "rohre": [
   {
-   "id": "TW001",
+   "id": "TW1CG",
    "gewerk": "wasser",
    "bezeichnung": "Hausanschluss Wasser",
    "nach": "WU",
@@ -259,7 +259,7 @@
  ],
  "wege": [
   {
-   "kabel": "TW001",
+   "kabel": "TW1CG",
    "nach": "WU",
    "punkte": [
     [

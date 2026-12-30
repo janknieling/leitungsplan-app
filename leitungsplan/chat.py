@@ -12,6 +12,8 @@ Die Datenbank wird beim Antworten nur gelesen. An Anthropic gehen die Frage, der
 """
 import json, math, pathlib, re, sqlite3, threading, time, urllib.error, urllib.request, uuid
 
+from abgleich import kuerzel_von
+
 API = 'https://api.anthropic.com/v1/messages'
 MODELL = 'claude-sonnet-5-6'
 # Dollar je Million Token: Eingabe, Ausgabe, aus dem Cache gelesen. In den Cache schreiben kostet das 1,25-Fache der Eingabe.
@@ -31,7 +33,7 @@ Vorgehen:
 
 Regeln für die Antwort:
 - Beginne mit der Antwort in einem oder zwei Sätzen.
-- Nenne zu jeder Aussage die Quelle in eckigen Klammern, also die Nummer der Unterlage, der Wand oder der Leitung, zum Beispiel [W001]. Nenne nur Nummern, die ein Werkzeug geliefert hat.
+- Nenne zu jeder Aussage die Quelle in eckigen Klammern, also die Nummer der Unterlage, der Wand oder der Leitung, zum Beispiel [ST4K7]. Nenne nur Nummern, die ein Werkzeug geliefert hat.
 - Trenne, was belegt, vom Eigentümer angegeben, geplant, angenommen oder deine Schlussfolgerung ist.
 - Widersprechen sich Unterlagen, nenne beide Werte und welcher jünger oder gemessen ist. Überholte Unterlagen nennst du überholt.
 - Steht etwas nicht in den Daten, sag das. Rate nicht.
@@ -142,17 +144,19 @@ class Haus:
 
     def _lade_leitungen(self):
         """Kabel, Rohre und Objekte des Hausmodells: self.leitungen {id: …} und self.wege [(id, stand, breite, p, q)]"""
-        L, self.wege = {}, []
+        L, self.wege, self.alt = {}, [], {}  # alt: frühere Nummer -> heutige
         gut = lambda *t: ' '.join(x for x in t if x and '?' not in x)
         for r in self.alle('SELECT * FROM kabel'):
             L[r['id']] = {**{k: r[k] for k in ('gewerk', 'bezeichnung', 'von', 'nach', 'status', 'offen', 'stromkreis')}, 'text': [],
                           'ausfuehrung': gut(r['typ'], r['adern'] and r['adern'] + ' Adern', r['querschnitt_mm2'] and r['querschnitt_mm2'] + ' mm²')}
+            if 'alt' in r.keys() and r['alt']: self.alt[r['alt']] = r['id']
             if 'duplex' in r.keys() and r['duplex']: L[r['id']]['text'].append(f"Duplexkabel, verschweißt mit {r['duplex']}, gleicher Weg wie {r['duplex']}.")
         for i, w in list(L.items()):
             for t in w['text']:
-                if (m := re.match(r'Duplexkabel, verschweißt mit (W\d+), gleicher', t)) and m[1] in L: L[m[1]]['text'].append(f'Duplexkabel, verschweißt mit {i}, das im selben Weg liegt.')
+                if (m := re.match(r'Duplexkabel, verschweißt mit (\w+), gleicher', t)) and m[1] in L: L[m[1]]['text'].append(f'Duplexkabel, verschweißt mit {i}, das im selben Weg liegt.')
         for r in self.alle('SELECT * FROM rohre'):
             L[r['id']] = {**{k: r[k] for k in ('gewerk', 'bezeichnung', 'von', 'nach', 'status', 'offen')}, 'text': [], 'ausfuehrung': gut(r['material'], r['dn'] and 'DN ' + r['dn'])}
+            if 'alt' in r.keys() and r['alt']: self.alt[r['alt']] = r['id']
         ebenen = {e['id']: e['name'] for e in self.raum.get('ebenen', [])}
         nummer = {}
         for o in self.alle('SELECT * FROM objekte ORDER BY rowid'):
@@ -180,7 +184,7 @@ class Haus:
                 p = [(*self._raumpunkt(g, x, y), self.geschosse.get(g, {}).get('leitung', 0)) for g, x, y in w.get('punkte') or []]
                 self.wege += [(nr, 'angabe', 0, a, b) for a, b in zip(p, p[1:])]
         for i, t in enumerate(self.raum.get('ohneweg', []), 1):
-            if not any(n in L for n in re.findall(r'\b[A-Z]+\d+\b', t)):
+            if not any(n in L for n in re.findall(r'\w+', t)):
                 L[f'K:ohneweg-{i}'] = {'gewerk': '', 'bezeichnung': t, 'von': '', 'nach': '', 'status': '', 'offen': 'Weg unbekannt', 'text': [], 'ausfuehrung': ''}
         for l in L.values(): l['text'] = ' '.join(l['text'])
         self.leitungen = L; self.mit_weg = {w[0] for w in self.wege}
@@ -280,7 +284,7 @@ class Haus:
         return '\n'.join(aus)
 
     def leitung_suchen(self, suchbegriffe):
-        n = [x for x in re.findall(r'[A-Z]+\d+', suchbegriffe.upper()) if x in self.leitungen]
+        n = [y for x in re.findall(r'\w+', suchbegriffe.upper()) if (y := self.alt.get(x, x)) in self.leitungen]
         t = n or [z['id'] for _, z in _treffer([{'id': i, **q} for i, q in self.leitungen.items()], _woerter(suchbegriffe))[:14]]; aus = []
         for nr in t:
             q = self.leitungen[nr]
@@ -303,7 +307,7 @@ class Haus:
             weg, i = kette(i); sicher = all(G[x]['speisung_sicher'] == 'ja' for x in weg)
             fi = next((x for x in weg if G[x]['art'] in ('FI', 'FI/LS')), '')
             return f"FI: {geraet(G[fi]) if fi else 'keiner erfasst'}. Speisung: {' < '.join(weg)}{' < ' + i if i and i not in weg else ''}{'' if sicher else ' (nicht gesichert)'}"
-        n = {x for x in re.findall(r'[A-Z0-9]+-?[A-Z]*\d+', suchbegriffe.upper())}; teile = lambda k: [g.strip() for g in re.split(r'[>+]', k['geraete']) if g.strip()]
+        n = {self.alt.get(x, x) for x in re.findall(r'[A-Z0-9]+(?:-[A-Z]*\d+)?', suchbegriffe.upper())}; teile = lambda k: [g.strip() for g in re.split(r'[>+]', k['geraete']) if g.strip()]
         t = [k for k in K if n & {k['id'], k['kabel'], *teile(k)}]; da = [G[x] for x in n if x in G]
         aus = [f"{geraet(g)}. {davor(g['id'])}. Dahinter: {', '.join(k['id'] + ' ' + k['bezeichnung'] for k in K if teile(k) and g['id'] in kette(teile(k)[0])[0][1:]) or 'kein erfasster Stromkreis'}" for g in da]
         if not t and not da: t = [k for _, k in _treffer(K, _woerter(suchbegriffe))]
@@ -346,7 +350,7 @@ WERKZEUGE = [
     _w('bauteile_suchen', 'Sucht Decken, Träger, Stürze, Stützen und Fundamente aus den Statiken, mit Spannweite, Last, Querschnitt und heutigem Stand.', suchbegriffe='Bauteil, Gebäude, Raum oder Position'),
     _w('wand_info', 'Dicke, Baustoff, tragend ja/nein/unbekannt und Beleg einer Wand, dazu die Wandnummer.', raum_oder_nummer='die beiden angrenzenden Räume oder die Wandnummer, z. B. "Küche Wohnzimmer"', geschoss='optional: Geschoss'),
     _w('leitungen_in_der_naehe', 'Strom, Netzwerk, Wasser, Abwasser, Heizung und andere Leitungen in der Nähe einer Wand oder eines Orts, dazu alle Leitungen ohne bekannten Weg, die dort liegen könnten. Vor jeder Antwort zu Bohren, Stemmen, Durchbruch oder Graben aufrufen.', ort='Wandnummer aus wand_info oder ein Ort, z. B. Hauptverteiler', umkreis_m='optional, mindestens 1.5'),
-    _w('leitung_suchen', 'Sucht Kabel und Rohre nach Nummer (W001), Raum oder Zweck, mit Ausführung, Enden und Stand.', suchbegriffe='Nummer oder Stichwörter'),
+    _w('leitung_suchen', 'Sucht Kabel und Rohre nach Nummer (ST4K7), Raum oder Zweck, mit Ausführung, Enden und Stand.', suchbegriffe='Nummer oder Stichwörter'),
     _w('stromkreis_suchen', 'Sucht Stromkreise und Geräte in den Verteilern: Sicherung mit Nennstrom, FI davor, Speisung, Ziel und Kabel.', suchbegriffe='Nummer, Verteiler, Raum oder Verbraucher'),
 ]
 SCHRITT = {'archiv_suchen': 'Sucht in den Unterlagen', 'dokument_lesen': 'Liest eine Unterlage', 'bauteile_suchen': 'Sucht in der Statik', 'wand_info': 'Sieht sich die Wand an', 'leitungen_in_der_naehe': 'Prüft Leitungen in der Nähe', 'leitung_suchen': 'Sucht Leitungen', 'stromkreis_suchen': 'Sucht Stromkreise'}
@@ -379,7 +383,7 @@ VERBOTEN = [r'keine leitung(?:en)? (?:vorhanden|in der nähe|betroffen|im weg)',
 def _pruefen(antwort, gesehen, nummern, frage=''):
     """Quellen aus der Antwort und Warnungen dazu. Verdächtig ist jede unbekannte Nummer, die wie eine bekannte aussieht."""
     t = re.sub('[\u2010-\u2015\u2212]', '-', antwort)  # geschützte Bindestriche
-    form = lambda n: re.sub(r'\d', '9', n); formen = {form(n) for n in nummern}
+    form = lambda n: n[:2] + '#' if len(kuerzel_von(n) or '') == 2 else re.sub(r'\d', '9', n); formen = {form(n) for n in nummern}
     genannt = list(dict.fromkeys(re.findall(r'(?<![\w-])[A-ZÄÖÜ0-9]+(?:[-/][A-ZÄÖÜ0-9]+)*(?![\w-])', t)))
     falsch = [n for n in genannt if n not in nummern and form(n) in formen and n not in frage.upper()]
     ungelesen = [n for n in genannt if n in nummern and n not in gesehen]

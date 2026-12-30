@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chat
-from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, auffuellen, kennung, pruefsumme
+from abgleich import FREIWILLIG, TABELLEN, ZAHLEN, csv_text, zusammen, DATEIEN, auffuellen, kennung, kuerzel_von, neue_nummer, pruefsumme
 
 HIER = pathlib.Path(__file__).resolve().parent
 WWW = HIER / 'www'
@@ -25,6 +25,7 @@ ARTEN = ARTENDATEI['arten']
 NETZ = {a['name']: a for a in ARTENDATEI['netzgeraete']}
 KABEL = {a['id'] for a in ARTEN if a['tabelle'] == 'kabel'}
 ROHR = {a['id']: a['kuerzel'] for a in ARTEN if a['tabelle'] == 'rohre'}
+KUERZEL = {k for a in ARTEN for k in (a['kuerzel'], a.get('kuerzel_glasfaser')) if k}
 SCHEMA_VERSION = 2
 
 schloss = threading.RLock()
@@ -61,6 +62,8 @@ def einrichten():
             db.execute(f'CREATE TABLE IF NOT EXISTS {t} ({", ".join(s + (" REAL" if s in ZAHLEN else " TEXT NOT NULL DEFAULT \'\'") + (" PRIMARY KEY" if i == 0 else "") for i, s in enumerate(sp))})')
         if 'einbau' not in [s[1] for s in db.execute('PRAGMA table_info(racks)')]: db.execute("ALTER TABLE racks ADD COLUMN einbau TEXT NOT NULL DEFAULT ''")  # 0.12.0
         if 'duplex' not in [s[1] for s in db.execute('PRAGMA table_info(kabel)')]: db.execute("ALTER TABLE kabel ADD COLUMN duplex TEXT NOT NULL DEFAULT ''")  # 0.14.0
+        for t in ('kabel', 'rohre'):
+            if 'alt' not in [s[1] for s in db.execute(f'PRAGMA table_info({t})')]: db.execute(f"ALTER TABLE {t} ADD COLUMN alt TEXT NOT NULL DEFAULT ''")  # 0.15.0
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
@@ -97,14 +100,32 @@ def protokoll(db, wer, t, i, alt, neu):
     db.execute('INSERT INTO aenderungen (zeit, wer, tabelle, id, vorher, nachher) VALUES (?,?,?,?,?,?)', (jetzt(), wer, t, i, j(alt), j(neu)))
 
 
-def naechste(db, kuerzel):
-    """Nächste freie Nummer. Einmal vergebene Nummern kommen nie wieder."""
-    r = db.execute('SELECT letzte FROM nummern WHERE kuerzel=?', (kuerzel,)).fetchone()
-    t = 'kabel' if kuerzel == 'W' else 'rohre'
-    da = [int(x[0][len(kuerzel):]) for x in db.execute(f'SELECT id FROM {t}') if re.fullmatch(kuerzel + r'\d+', x[0])]
-    n = max([r[0] if r else 0, *da]) + 1
-    db.execute('INSERT OR REPLACE INTO nummern VALUES (?,?)', (kuerzel, n))
-    return f'{kuerzel}{n:03d}'
+def vergeben(db):
+    """Alle Nummern, die es gibt oder je gab. Sie kommen nie wieder."""
+    v = {x for t in ('kabel', 'rohre') for r in db.execute(f'SELECT id, alt FROM {t} UNION SELECT id, \'\' FROM aenderungen WHERE tabelle=?', (t,)) for x in r if x}
+    return v | {f"{r['kuerzel']}{r['letzte']:03d}" for r in db.execute('SELECT * FROM nummern')}  # Zählerstand aus Versionen bis 0.14
+
+
+def naechste(db, kuerzel): return neue_nummer(kuerzel, vergeben(db))
+
+
+def kuerzel_fuer(g, typ=''):
+    """Präfix der Nummer aus Art und Material"""
+    a = next(a for a in ARTEN if a['id'] == g)
+    return a.get('kuerzel_glasfaser') and re.match(r'(OS|OM)\d|(Singlemode|Multimode|Glasfaser)\b', typ, re.I) and a['kuerzel_glasfaser'] or a['kuerzel']
+
+
+def kuerzel_neu(db, g, typ=''):
+    """Solange die Dateien noch W-Nummern haben, geht es damit weiter. Sonst träfen neue Nummern auf die, die beim Umstellen vergeben werden."""
+    k, da = kuerzel_fuer(g, typ), {kuerzel_von(r[0]) for r in db.execute('SELECT id FROM kabel')}
+    return 'W' if g in KABEL and da == {'W'} else k
+
+
+def umnummern(db, um):
+    """Notizen und Wege im Raum auf neue Nummern umstellen"""
+    for alt, neu in um.items():
+        db.execute('UPDATE OR IGNORE notizen SET id=? WHERE id=?', (neu, alt))
+        db.execute('UPDATE objekte SET leitung=? WHERE leitung=?', (neu, alt))
 
 
 def liste(db, t): return [dict(r) for r in db.execute(f'SELECT * FROM {t} ORDER BY rowid')]
@@ -220,6 +241,7 @@ def einspielen(db, b, wer):
         if not b.get('ersetzen'): raise Fehler('Es sind schon Daten vorhanden', 409)
         kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
     ersetzen(db, D, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
+    umnummern(db, {z['alt']: i for t in ('kabel', 'rohre') for i, z in D[t].items() if z['alt'] and z['alt'] not in D[t]})
     protokoll(db, wer, 'import', '', None, {t: len(D[t]) for t in TABELLEN})
     return {'ok': 1}
 
@@ -229,14 +251,13 @@ def abgleichen(db, b, wer):
     D, wege = lies_dateien(b)
     loesung = b.get('loesung') or {}
     if not isinstance(loesung, dict): raise Fehler('Ungültiger Wert')
-    letzte = {r['kuerzel']: r['letzte'] for r in db.execute('SELECT * FROM nummern')}
     A, B = bestand(db), basis(db)
     D = {t: D.get(t, B[t]) for t in TABELLEN}
-    E, r = zusammen(B, A, D, loesung, letzte)
+    E, r = zusammen(B, A, D, loesung, vergeben(db))
     if not b.get('fertig') or r['widersprueche']: return {**r, 'fertig': False}
     kopie(DATEN / f'vor-import-{datetime.now():%Y%m%d-%H%M%S}.sqlite')
     ersetzen(db, E, D, wege, b['grundriss']); merke(db, daten=b['daten'], grundriss=b['grundriss'])
-    db.executemany('INSERT OR REPLACE INTO nummern VALUES (?,?)', letzte.items())
+    umnummern(db, r['umbenannt'])
     for alt, neu in r['umnummeriert'].items(): db.execute('UPDATE notizen SET id=? WHERE id=?', (neu, alt))
     protokoll(db, wer, 'import', '', None, {'abgleich': {**r, 'loesung': loesung}})
     return {**r, 'fertig': True}
@@ -265,7 +286,8 @@ def duplex_setzen(db, i, j, wer):
     for x in (i, alt):
         if x and hole(db, 'kabel', x)['duplex']: lege(db, 'kabel', {'id': x, 'duplex': ''}, wer)
     if j:
-        a, z = sorted((i, j), key=lambda x: int(x[1:]))
+        weg = lambda x: db.execute('SELECT 1 FROM objekte WHERE leitung=? UNION SELECT 1 FROM wege WHERE kabel=?', (x, x)).fetchone()
+        a, z = (j, i) if weg(j) and not weg(i) else (i, j)  # die erste Hälfte trägt den Weg
         lege(db, 'kabel', {'id': z, 'duplex': a}, wer)
 
 
@@ -300,7 +322,9 @@ def leitung(db, b, wer):
     neu = {s: text(b[s]) for s in (FELDER_ROHR if t == 'rohre' else FELDER_KABEL) if s in b}
     for s in ('von', 'nach'):
         if t == 'kabel' and PORTID.fullmatch(neu.get(s, '')) and (w := kabel_an(db, neu[s])) and w['id'] != i: raise Fehler(f"An {neu[s]} steckt schon {w['id']}", 409)
-    neu['id'] = i or naechste(db, ROHR.get(g, 'W'))
+    if alt and kuerzel_von(i) in KUERZEL and kuerzel_von(i) != kuerzel_fuer(g, neu.get('typ', alt.get('typ', ''))):
+        raise Fehler(f'Die Nummer {i} steht für eine andere Art oder ein anderes Material. Leg die Leitung neu an und entferne {i}.')
+    neu['id'] = i or naechste(db, kuerzel_neu(db, g, neu.get('typ', '')))
     if not alt: neu.update(beleg='J', gewerk=g)
     lege(db, t, neu, wer)
     if t == 'kabel' and alt:
@@ -317,7 +341,7 @@ def stromkreis(db, b, wer):
     if not text(k.get('bezeichnung')): raise Fehler('Die Bezeichnung fehlt')
     alt = hole(db, 'kreise', i)
     if alt and alt['status'] != 'frei': raise Fehler(f'{i} ist schon belegt', 409)
-    wid = naechste(db, 'W')
+    wid = naechste(db, kuerzel_neu(db, 'strom'))
     offen = '. '.join(x for x in ('Schutz ' + text(k.get('schutz'), 40) if not (alt and alt['geraete']) else '', text(k.get('offen'))) if x)
     lege(db, 'kreise', {**{s: text(k.get(s)) for s in ('id', 'verteiler', 'bezeichnung', 'ziel', 'aussenleiter', 'status')}, 'kabel': wid, 'ziel_sicher': 'ja', 'beleg': 'J', 'offen': offen}, wer)
     lege(db, 'kabel', {**{s: text(w.get(s)) for s in FELDER_KABEL if s in w}, 'id': wid, 'von': i, 'stromkreis': i, 'gewerk': 'strom', 'beleg': 'J'}, wer)
@@ -429,6 +453,7 @@ def rack(db, b, wer):
     """Rack anlegen oder ändern. Ein Rack ist ein Ort, fehlt er, entsteht er mit."""
     o = text(b.get('id') or b.get('ort'), 8).upper()
     if not re.fullmatch(r'[A-Z][A-Z0-9]{1,5}', o): raise Fehler('Kürzel: 2 bis 6 Zeichen, nur Buchstaben und Ziffern')
+    if b.get('neu') and kuerzel_von(o) in KUERZEL: raise Fehler(f'{o} sieht aus wie eine Leitungsnummer. Nimm ein anderes Kürzel.')
     alt = hole(db, 'racks', o)
     if b.get('neu') and alt: raise Fehler(f'{o} ist schon ein Rack', 409)
     if not b.get('neu') and not alt: raise Fehler(f'{o} gibt es nicht', 404)
@@ -558,7 +583,7 @@ def port(db, b, wer):
             enden = {'von': ende, 'nach': i} if dreh else {'von': i, 'nach': ende}
             if W: lege(db, 'kabel', {'id': w, **enden}, wer)
             else:
-                w = naechste(db, 'W'); name = neu.get('bezeichnung') or neu.get('ziel') or f'Netzwerk {i}'
+                w = naechste(db, kuerzel_neu(db, 'netzwerk', text(b.get('typ'), 30))); name = neu.get('bezeichnung') or neu.get('ziel') or f'Netzwerk {i}'
                 lege(db, 'kabel', {'id': w, **enden, 'bezeichnung': name[:60], 'typ': text(b.get('typ'), 30) or '?', 'adern': '?', 'querschnitt_mm2': '?', 'status': 'Bestand', 'etikett': 'bereit' if ende != '?' and len(name) <= 22 else 'klären', 'beleg': 'J', 'gewerk': 'netzwerk'}, wer)
     z = {**alt, **neu}
     lege(db, 'ports', belegen(z) if z['patch'] or kabel_an(db, i) else z, wer)
