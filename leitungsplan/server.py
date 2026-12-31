@@ -4,7 +4,7 @@
 Läuft als Home-Assistant-App hinter Ingress. Nur Python-Standardbibliothek.
 Umgebungsvariablen (für Tests): DATEN, EXPORT, PORT, NUR_INGRESS=0
 """
-import csv, io, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, zipfile
+import csv, io, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse, zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -18,6 +18,7 @@ EXPORT = pathlib.Path(os.environ.get('EXPORT', '/share/leitungsplan'))
 PORT = int(os.environ.get('PORT', 8099))
 INGRESS = {'172.30.32.2'} if os.environ.get('NUR_INGRESS', '1') != '0' else None
 MAX_BYTES = 8 * 1024 * 1024
+MAX_SEITE = 32 * 1024 * 1024  # eigene Seiten bringen Bilder und 3D-Modelle mit
 
 # Leitungsarten, Kürzel und Filter: eine Datei für Seite und Server
 ARTENDATEI = json.loads((WWW / 'arten.json').read_text(encoding='utf-8'))
@@ -67,6 +68,7 @@ def einrichten():
         db.execute('CREATE TABLE IF NOT EXISTS wege (nr INTEGER PRIMARY KEY, kabel TEXT NOT NULL, daten TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS notizen (id TEXT PRIMARY KEY, text TEXT NOT NULL, zeit TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS nummern (kuerzel TEXT PRIMARY KEY, letzte INTEGER NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS seiten (id TEXT PRIMARY KEY, name TEXT NOT NULL, folge INTEGER NOT NULL)')  # 0.17.0, die Dateien liegen im Ordner SEITEN/id
         db.execute('CREATE TABLE IF NOT EXISTS ablage (name TEXT PRIMARY KEY, daten TEXT NOT NULL)')
         # Verlauf im Raum, siehe DOCS.md: x längs der Vorderwand, d Tiefe ab Vorderwand, h Höhe
         db.execute('CREATE TABLE IF NOT EXISTS objekte (id TEXT PRIMARY KEY, ebene TEXT NOT NULL, leitung TEXT, name TEXT NOT NULL, kurz TEXT, text TEXT NOT NULL, offen TEXT, quelle TEXT NOT NULL, stand TEXT, r REAL, label TEXT NOT NULL, kasten TEXT, filter TEXT)')
@@ -652,6 +654,78 @@ def modell(db, b, wer):
     return {'ok': 1}
 
 
+# ---------------------------------------------------------------- Eigene Seiten
+SEITEN = DATEN / 'seiten'
+SEITENDATEI = re.compile(r'[^/\\\x00-\x1f.][^/\\\x00-\x1f]{0,150}\.html?', re.I)
+# Fremdes HTML bekommt eine eigene Herkunft: Es kommt nicht an die App, nicht an Home Assistant und nicht an dessen Anmeldung im Browser.
+SEITENSCHUTZ = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'
+# Aus dem abgeschotteten Rahmen heraus schickt der Browser das Sitzungscookie von Home Assistant nicht mit. Links auf andere Dateien der Seite
+# öffnet deshalb die App, und was die Seite in einen eigenen iframe lädt, holt die App und reicht es hinein, auch über mehrere Ebenen.
+SEITENLINKS = rb"""
+<script>(()=>{if(parent===window)return;const ordner=new URL('.',document.baseURI),warten=new Map,gesetzt=new WeakSet;
+const datei=h=>{try{const u=new URL(h,document.baseURI);return u.href.startsWith(ordner.href)&&/\.html?$/i.test(u.pathname)?{seitendatei:decodeURIComponent(u.pathname.slice(ordner.pathname.length)),anker:u.hash}:null}catch{return null}};
+addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(!h||e.defaultPrevented||a.hasAttribute('download')||h[0]==='#')return;const d=datei(h);
+if(d){e.preventDefault();parent.postMessage(d,'*')}else if(/^https?:/.test(a.href)){e.preventDefault();open(a.href,'_blank','noopener')}});
+const rahmen=f=>{const h=f.getAttribute('src'),d=h&&datei(h);if(!d){if(gesetzt.delete(f))f.removeAttribute('srcdoc');return}const id=Math.random().toString(36).slice(2);warten.set(id,html=>{if(f.getAttribute('src')===h){gesetzt.add(f);f.srcdoc=html}});parent.postMessage({...d,rahmen:id},'*')};
+const suche=k=>{if(k.nodeType===1){if(k.matches('iframe[src]'))rahmen(k);k.querySelectorAll('iframe[src]').forEach(rahmen)}};suche(document.documentElement);
+new MutationObserver(l=>{for(const m of l)m.type==='attributes'?m.target.matches('iframe')&&rahmen(m.target):m.addedNodes.forEach(suche)}).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+addEventListener('message',e=>{const m=e.data;if(!m)return;if(e.source===parent){if(warten.has(m.rahmen)){warten.get(m.rahmen)(m.html);warten.delete(m.rahmen)}}
+else if(typeof m.seitendatei==='string'){if(m.rahmen)warten.set(m.rahmen,html=>e.source.postMessage({rahmen:m.rahmen,html},'*'));parent.postMessage(m,'*')}})})()</script>
+"""
+
+
+def natuerlich(s): return [(0, int(x), '') if x.isdigit() else (1, 0, x) for x in re.split(r'([0-9]+)', s.lower()) if x]
+
+
+def seiten(db):
+    """Dateien je Seite in natürlicher Reihenfolge, die neueste Fassung also zuletzt"""
+    aus = []
+    for r in db.execute('SELECT * FROM seiten ORDER BY folge, rowid'):
+        d = sorted((p for p in (SEITEN / r['id']).glob('*') if SEITENDATEI.fullmatch(p.name)), key=lambda p: natuerlich(p.name))
+        aus.append({'id': r['id'], 'name': r['name'], 'dateien': [{'name': p.name, 'bytes': (s := p.stat()).st_size, 'zeit': datetime.fromtimestamp(s.st_mtime).astimezone().isoformat(timespec='seconds')} for p in d]})
+    return aus
+
+
+def seite(db, b, wer):
+    """Eigene Seiten: anlegen, umbenennen, sortieren, löschen, Dateien dazu oder weg"""
+    tu, i, name = b.get('tu'), text(b.get('id'), 60), text(b.get('name'), 40)
+    da = [r[0] for r in db.execute('SELECT id FROM seiten ORDER BY folge, rowid')]
+    if tu == 'neu' or tu == 'datei' and b.get('ordner'):
+        # Der Ordner im ZIP legt fest, zu welcher Seite eine Datei gehört. Er bleibt, auch wenn die Seite in der App anders heißt.
+        name = name or text(b.get('ordner'), 40)
+        s = name.lower().translate(str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss'}))
+        i = re.sub(r'[^a-z0-9]+', '-', unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode()).strip('-')
+        if not i: raise Fehler('Der Name fehlt')
+        if tu == 'neu' and i in da: raise Fehler(f'Eine Seite „{name}“ gibt es schon', 409)
+        if i not in da:
+            db.execute('INSERT INTO seiten SELECT ?, ?, COALESCE(MAX(folge), 0) + 1 FROM seiten', (i, name)); protokoll(db, wer, 'seiten', i, None, {'name': name})
+    elif tu == 'ordnen':
+        ids = b.get('ids')
+        if not isinstance(ids, list) or sorted(map(str, ids)) != sorted(da): raise Fehler('Die Seiten haben sich inzwischen geändert, lade die App neu', 409)
+        db.executemany('UPDATE seiten SET folge=? WHERE id=?', [(n, x) for n, x in enumerate(ids, 1)])
+        return {'ok': 1}
+    elif i not in da: raise Fehler('Diese Seite gibt es nicht', 404)
+    ordner = SEITEN / i
+    if tu == 'umbenennen':
+        if not name: raise Fehler('Der Name fehlt')
+        alt = db.execute('SELECT name FROM seiten WHERE id=?', (i,)).fetchone()[0]
+        db.execute('UPDATE seiten SET name=? WHERE id=?', (name, i)); protokoll(db, wer, 'seiten', i, {'name': alt}, {'name': name})
+    elif tu == 'loeschen':
+        db.execute('DELETE FROM seiten WHERE id=?', (i,)); shutil.rmtree(ordner, ignore_errors=True); protokoll(db, wer, 'seiten', i, {'id': i}, None)
+    elif tu in ('datei', 'datei_loeschen'):
+        d = b.get('datei')
+        if not isinstance(d, str) or not SEITENDATEI.fullmatch(d): raise Fehler('Eine Seite besteht aus HTML-Dateien')
+        if tu == 'datei_loeschen': (ordner / d).unlink(missing_ok=True)
+        else:
+            html = b.get('html')
+            if not isinstance(html, str) or not re.match(r'\ufeff?\s*(<!--.*?-->\s*)*<(!doctype html|html)\b', html, re.I | re.S): raise Fehler(f'{d} ist keine HTML-Seite')
+            ordner.mkdir(parents=True, exist_ok=True)
+            neu = ordner / '.neu'; neu.write_text(html, encoding='utf-8'); neu.replace(ordner / d)
+        protokoll(db, wer, 'seiten', i, None, {tu: d})
+    elif tu != 'neu': raise Fehler('Unbekannte Aktion')
+    return {'id': i}
+
+
 def wegstand(st, w):
     """Ob eine nummerierte Leitung geplant ist, steht nur in kabel und rohre"""
     return st if not w else 'geplant' if w['status'] == 'geplant' else 'angenommen' if st == 'geplant' else st
@@ -819,7 +893,7 @@ def exportlauf(warte=60):
 
 
 # ---------------------------------------------------------------- Webserver
-AKTIONEN = {'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'netz': netz, 'leitung': leitung, 'duplex': duplex_neu, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
+AKTIONEN = {'seite': seite, 'import': einspielen, 'abgleich': abgleichen, 'modell': modell, 'wissen': wissen, 'aendern': aendern, 'netz': netz, 'leitung': leitung, 'duplex': duplex_neu, 'stromkreis': stromkreis, 'lage': position, 'notiz': notiz, 'entfernen': entfernen}
 TYP = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2'}
 
 
@@ -851,7 +925,7 @@ class Seite(BaseHTTPRequestHandler):
             if p == '/api/daten':
                 with schloss:
                     db = verbinde()
-                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db), 'datenstand': datenstand(db)}
+                    try: d = {**wege_im_plan(db, alles(db)), 'chat': chat_stand(db), 'datenstand': datenstand(db), 'seiten': seiten(db)}
                     finally: db.close()
                 return self.sende(200, {**d, 'export': status, 'modell': MODELL.exists()})
             if p == '/api/leitungen.json':
@@ -876,6 +950,10 @@ class Seite(BaseHTTPRequestHandler):
                 return self.sende(200, f.getvalue(), 'application/zip', Content_Disposition=f'attachment; filename="leitungsplan-{datetime.now():%Y-%m-%d}.zip"')
             if p == '/verlauf/' + MODELL.name:
                 return self.sende(200, MODELL.read_bytes(), TYP['.html']) if MODELL.exists() else self.sende(404, {'fehler': 'Noch kein Hausmodell eingespielt'})
+            if m := re.fullmatch(r'/seiten/([a-z0-9-]+)/([^/]+)', urllib.parse.unquote(p)):
+                f = SEITEN / m[1] / m[2]
+                if not SEITENDATEI.fullmatch(m[2]) or not f.is_file(): return self.sende(404, {'fehler': 'Diese Seite gibt es nicht'})
+                return self.sende(200, f.read_bytes() + SEITENLINKS, TYP['.html'], Content_Security_Policy=SEITENSCHUTZ)
             d = (WWW / (p.lstrip('/') or 'index.html')).resolve()
             if WWW in d.parents and d.is_file() and d.suffix in TYP: return self.sende(200, d.read_bytes(), TYP[d.suffix])
             self.sende(404, {'fehler': 'Nicht gefunden'})
@@ -891,7 +969,7 @@ class Seite(BaseHTTPRequestHandler):
         a = self.path.split('?')[0].lstrip('/').removeprefix('api/')
         try:
             n = int(self.headers.get('Content-Length') or 0)
-            if a not in AKTIONEN and a not in ('chat', 'kennung') or n > MAX_BYTES or n <= 0:
+            if a not in AKTIONEN and a not in ('chat', 'kennung') or n > (MAX_SEITE if a == 'seite' else MAX_BYTES) or n <= 0:
                 self.close_connection = True; raise Fehler('Unbekannte oder zu große Anfrage')
             roh = self.rfile.read(n)
             # Formulare fremder Seiten können kein JSON schicken
