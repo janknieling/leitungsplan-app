@@ -88,6 +88,15 @@ Ganz unten auf der Seite steht eine Kennung wie `7F3A-91C2`. Sie wird aus dem In
 
 Eigene Änderungen in der App ändern die Kennung nicht, sie stehen daneben. Daten aus einer Version vor 0.14.0 bekommen ihre Kennung beim nächsten Einspielen. Dafür müssen einmal alle Dateien dabei sein. `python3 abgleich.py --kennung <ZIP oder Ordner>` berechnet sie aus den Dateien.
 
+## Eigene Seiten
+
+Über das `+` rechts in der Reiterleiste legst du eigene Reiter an. Jeder zeigt eine oder mehrere HTML-Dateien. Mehrere Dateien sind Fassungen derselben Seite: Die App zeigt zuerst `index.html`, sonst die letzte nach Namen (`stand-10` kommt nach `stand-9`). Oben wählst du eine andere. Eine Datei mit demselben Namen ersetzt die bisherige.
+
+- **Im ZIP zum Einspielen:** Ordner `seiten/<Name>/` mit den HTML-Dateien. Gibt es die Seite schon, kommen die Dateien dazu, ältere bleiben. Der Ordnername bleibt der Schlüssel, auch wenn du den Reiter in der App umbenennst.
+- **Anforderungen:** Jede Datei muss allein lauffähig sein, also Bilder, Schriften und Skripte enthalten, und darf rund 20 MB groß sein. Links auf andere Fassungen im selben Ordner funktionieren, auch in einem `iframe` der Seite. Andere Links öffnen einen neuen Tab.
+- **Abschottung:** Das HTML läuft in einem Rahmen mit eigener Herkunft (`sandbox`). Es kann die App, Home Assistant und deine Anmeldung nicht lesen. Es kann deshalb auch nichts im Browser speichern und außer den Fassungen derselben Seite nichts aus der App nachladen.
+- **Sicherung:** Die Dateien liegen bei den Daten der App und sind in deren Backup enthalten. Im Export und in der Kennung des Datenstands stehen sie nicht.
+
 ## Dateiformate
 
 ### daten.json

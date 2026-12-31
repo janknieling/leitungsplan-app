@@ -317,6 +317,25 @@ class Test(unittest.TestCase):
         for i in um: self.ruf('POST', 'notiz', {'id': i, 'text': ''})
         self.ruf('POST', 'import', {'daten': DATEN, 'grundriss': GRUND, 'ersetzen': True})
 
+    def test_seiten(self):
+        """Eigene Seiten: anlegen, Dateien, Reihenfolge, Schutz des fremden HTML, löschen"""
+        s = lambda tu, **k: self.ruf('POST', 'seite', {'tu': tu, **k}); da = lambda: [(z['id'], z['name'], [d['name'] for d in z['dateien']]) for z in self.ruf('GET', 'daten')[1]['seiten']]
+        H = '<!doctype html><p>ü</p>'
+        self.assertEqual((s('neu', name='Größe & Maß'), s('neu', name='größe maß')[0], s('neu', name=' ')[0], s('neu', name='✓')[0]), ((200, {'id': 'groesse-mass'}), 409, 400, 400))
+        for n in (10, 9, 1): self.assertEqual(s('datei', ordner='Garage', datei=f'stand-{n}.html', html=H), (200, {'id': 'garage'}))
+        self.assertEqual(da(), [('groesse-mass', 'Größe & Maß', []), ('garage', 'Garage', ['stand-1.html', 'stand-9.html', 'stand-10.html'])])
+        s('umbenennen', id='garage', name='Umbau'); s('datei', ordner='Garage', datei='stand-11 ü.html', html='<!-- x --><HTML>'); self.assertEqual((s('ordnen', ids=['garage', 'groesse-mass'])[0], s('ordnen', ids=['garage'])[0]), (200, 409))
+        self.assertEqual((da()[0][:2], da()[0][2][-1]), (('garage', 'Umbau'), 'stand-11 ü.html'))
+        for d in ('../x.html', '.neu', '.x.html', 'a/b.html', 'a\\b.html', 'x.js', '', None): self.assertEqual(s('datei', id='garage', datei=d, html=H)[0], 400, d)
+        self.assertEqual((s('datei', id='garage', datei='x.html', html='alert(1)')[0], s('datei', id='fehlt', datei='x.html', html=H)[0], s('umbenennen', id='garage', name='')[0], s('quatsch', id='garage')[0]), (400, 404, 400, 400))
+        self.assertEqual(s('datei', id='garage', datei='gross.html', html=H + 'x' * (server.MAX_BYTES + 1))[0], 200); s('datei_loeschen', id='garage', datei='gross.html'); self.assertEqual(len(da()[0][2]), 4)
+        def hol(p):
+            c = http.client.HTTPConnection(*self.s.server_address); c.request('GET', p); r = c.getresponse(); b = r.read(); c.close(); return r.status, r.headers.get('Content-Security-Policy') or '', b
+        r = hol('/seiten/garage/stand-11%20%C3%BC.html?5'); self.assertEqual(r[0], 200); self.assertTrue(r[2].startswith(b'<!-- x --><HTML>'))
+        self.assertIn('sandbox allow-scripts', r[1]); self.assertNotIn('allow-same-origin', r[1])
+        for p in ('/seiten/garage/fehlt.html', '/seiten/garage/..%2F..%2Fleitungsplan.sqlite', '/seiten/..%2Fverlauf/haus-im-zeitverlauf.html', '/seiten/garage/'): self.assertEqual(hol(p)[0], 404, p)
+        s('loeschen', id='garage'); s('loeschen', id='groesse-mass'); self.assertEqual((da(), (server.SEITEN / 'garage').exists()), ([], False))
+
     def test_gleichzeitig(self):
         ids = []; f = lambda: ids.append(self.ruf('POST', 'leitung', {'gewerk': 'erdung', 'bezeichnung': 'x'})[1]['id'])
         t = [threading.Thread(target=f) for _ in range(20)]; [x.start() for x in t]; [x.join() for x in t]

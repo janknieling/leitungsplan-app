@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.17.0
+
+- Eigene Seiten als Reiter: über das `+` in der Reiterleiste anlegen, umbenennen, sortieren und löschen. Eine Seite zeigt HTML-Dateien, etwa ein 3D-Modell oder einen Entwurf. Mehrere Dateien sind Fassungen, zwischen denen du umschaltest.
+- Die Seiten gehen auch über das ZIP zum Einspielen, im Ordner `seiten/<Name>/`.
+- Das HTML läuft abgeschottet. Es kommt weder an die Daten der App noch an Home Assistant.
+
 ## 0.16.0
 
 - Netzwerkdosen bekommen eine zufällige Nummer wie die Leitungen, zum Beispiel `ND3T4`.
