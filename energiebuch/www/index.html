@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energiebuch</title>
+<style>
+:root{color-scheme:light;--grund:#f4f5f6;--karte:#fff;--text:#191919;--leise:#5f6368;--linie:#e3e5e8;--s1:#257de0;--wash:#257de01a;--vor:#b4b9c0;--luecke:#fbb31533;--warn:#8a5a00;--ring:#257de0;--fehler:#b3261e}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--grund:#111;--karte:#191919;--text:#efefef;--leise:#a3a7ad;--linie:#333;--s1:#338ced;--wash:#338ced26;--vor:#5d636b;--luecke:#fbb31533;--warn:#fbb315;--ring:#6aabf1;--fehler:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--grund);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--karte);border-bottom:1px solid var(--linie);padding:12px 20px 0}
+header h1{font-size:20px;margin:0 0 8px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{border:0;border-radius:0;background:none;padding:10px 12px;color:var(--leise);border-bottom:3px solid transparent;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--text);border-color:var(--s1);font-weight:600}
+main{max-width:1080px;margin:0 auto;padding:16px}
+section[hidden]{display:none}
+.karte{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:16px;margin-bottom:16px}
+.karte h2{font-size:17px;margin:0 0 4px}
+.zeile{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{display:grid;gap:4px;font-size:14px;color:var(--leise)}
+input,select,button{font:inherit;color:var(--text);background:var(--karte);border:1px solid var(--linie);border-radius:8px;padding:8px 12px;min-height:44px}
+input,select{border-color:var(--vor)}
+button{cursor:pointer}button:hover{background:var(--wash)}
+button.haupt{background:#1b64be;border-color:#1b64be;color:#fff}
+button[aria-pressed=true]{background:var(--wash);border-color:var(--s1);font-weight:600}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.gruppe{display:flex;gap:4px;flex-wrap:wrap}
+.regler{width:100%;padding:0;border:0;min-height:32px;margin-top:12px;accent-color:var(--s1)}
+.skala{display:flex;justify-content:space-between;font-size:12px;color:var(--leise)}
+table{width:100%;border-collapse:collapse}
+th{font-weight:500;font-size:13px;color:var(--leise);text-align:left;padding:6px 8px;border-bottom:1px solid var(--linie)}
+td{padding:10px 8px;border-bottom:1px solid var(--linie);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.r{text-align:right}.zahl{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stand{font-size:19px;font-weight:600}
+.klein{font-size:13px;color:var(--leise)}
+.warn{color:var(--warn);font-size:13px}
+#standtabelle tbody tr{cursor:pointer}#standtabelle tbody tr:hover,#standtabelle tr.an{background:var(--wash)}
+#standtabelle button{border:0;background:none;padding:0;min-height:0;font-weight:600;text-align:left}
+.bild{position:relative;margin-top:12px}.bild.laedt,table.laedt{opacity:.5}
+svg{display:block;width:100%;touch-action:pan-y}
+svg text{fill:var(--leise);font-size:12px}
+.tip{position:absolute;pointer-events:none;background:var(--karte);border:1px solid var(--linie);border-radius:8px;box-shadow:0 2px 8px #0003;padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}
+.tip b{font-size:15px;display:block}
+.legende{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--leise);margin-top:8px}
+.legende i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.kacheln{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:12px}
+.kachel{border:1px solid var(--linie);border-radius:10px;padding:12px}
+.kachel b{display:block;font-size:26px;font-weight:600;line-height:1.2}
+#fehler{background:var(--karte);border:1px solid var(--fehler);color:var(--fehler);border-radius:12px;padding:12px 16px;margin-bottom:16px}
+#fehler:empty{display:none}
+details summary{cursor:pointer;color:var(--leise);font-size:14px;padding:8px 0;margin-top:8px}
+.tarif{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0;padding-top:12px;border-top:1px solid var(--linie)}
+.tarif label{flex:1 1 150px;max-width:240px}.tarif input{width:100%}
+@media (max-width:640px){nav{gap:0}nav button{padding:10px 8px;font-size:15px}main{padding:12px 8px}.karte{padding:12px}header{padding:12px 12px 0}.breit{display:none}.stand{font-size:17px}td{padding:10px 4px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Energiebuch</h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="stand" aria-selected="true">Zählerstände</button>
+    <button role="tab" data-tab="verbrauch" aria-selected="false">Verbrauch</button>
+    <button role="tab" data-tab="prognose" aria-selected="false">Prognose</button>
+    <button role="tab" data-tab="export" aria-selected="false">Export</button>
+  </nav>
+</header>
+<main>
+  <div id="fehler" role="alert"></div>
+
+  <section id="stand">
+    <div class="karte">
+      <div class="zeile">
+        <label>Zeitpunkt<input type="datetime-local" id="t" step="60"></label>
+        <div class="gruppe" id="schritte">
+          <button data-m="-1440">− 1 Tag</button><button data-m="-60">− 1 Std.</button><button data-m="-1">− 1 Min.</button>
+          <button data-m="1">+ 1 Min.</button><button data-m="60">+ 1 Std.</button><button data-m="1440">+ 1 Tag</button>
+        </div>
+        <button class="haupt" id="jetzt">Jetzt anzeigen</button>
+      </div>
+      <input class="regler" type="range" id="regler" min="0" max="1439" aria-label="Uhrzeit am gewählten Tag">
+      <div class="skala" aria-hidden="true"><span>0 Uhr</span><span>6 Uhr</span><span>12 Uhr</span><span>18 Uhr</span><span>24 Uhr</span></div>
+    </div>
+    <div class="karte">
+      <h2 id="standtitel"></h2>
+      <table id="standtabelle"><thead><tr><th>Zähler</th><th class="r">Stand</th><th class="breit">Letzte Änderung davor</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="karte">
+      <h2 id="verlauftitel"></h2>
+      <div class="klein">Tippe in den Verlauf, um den Zeitpunkt zu setzen.</div>
+      <div class="gruppe" id="spanne" style="margin-top:12px">
+        <button data-s="tag">Tag</button><button data-s="woche">Woche</button><button data-s="monat">Monat</button><button data-s="jahr">Jahr</button>
+      </div>
+      <div class="bild" id="verlauf"></div>
+      <div id="luecken"></div>
+    </div>
+  </section>
+
+  <section id="verbrauch" hidden>
+    <div class="karte"><div class="zeile">
+      <label>Zähler<select id="vz"></select></label>
+      <div class="gruppe" id="raster"><button data-r="tag">Tag</button><button data-r="monat">Monat</button><button data-r="jahr">Jahr</button><button data-r="jahre">Alle Jahre</button></div>
+      <div class="gruppe"><button id="zurueck" aria-label="Zeitraum davor">‹</button><button id="vor" aria-label="Zeitraum danach">›</button></div>
+    </div></div>
+    <div class="karte"><h2 id="vtitel"></h2><div id="vsumme" class="klein"></div><div class="bild" id="saeulen"></div><div class="legende" id="vlegende"></div>
+      <details><summary>Als Tabelle anzeigen</summary><table id="vtabelle"></table></details></div>
+    <div class="karte" id="bilanz" hidden><h2>Strombilanz im selben Zeitraum</h2><div class="kacheln"></div></div>
+  </section>
+
+  <section id="prognose" hidden>
+    <div class="karte"><div class="zeile"><label>Zähler<select id="pz"></select></label></div></div>
+    <div class="karte"><h2 id="ptitel"></h2><div class="kacheln" id="pkacheln"></div><p class="klein" id="pweg"></p></div>
+    <form class="karte" id="tarife"><h2 id="ttitel"></h2>
+      <p class="klein" id="thinweis"></p>
+      <label style="max-width:240px">Abrechnungsjahr beginnt am<input id="beginn" placeholder="01.01." pattern="\d{1,2}\.\d{1,2}\.?" required></label>
+      <div id="tzeilen"></div>
+      <div class="zeile" style="margin-top:12px"><button type="button" id="tneu">Tarif hinzufügen</button><button class="haupt">Tarife speichern</button><span id="tok" class="klein" role="status"></span></div>
+    </form>
+  </section>
+
+  <section id="export" hidden>
+    <div class="karte"><h2>Als Datei herunterladen</h2>
+      <p class="klein">Alle Zähler mit ihren Ständen und dem Verbrauch dazwischen. Geschätzte Werte sind in der letzten Spalte genannt. Einen größeren Zeitraum gibt es nur in gröberen Schritten.</p>
+      <div class="zeile"><label>Von<input type="date" id="evon"></label><label>Bis<input type="date" id="ebis"></label>
+        <label>Eine Zeile je<select id="eschritt"><option value="stunde">Stunde</option><option value="tag" selected>Tag</option><option value="monat">Monat</option></select></label></div>
+      <div class="zeile" style="margin-top:16px"><button class="haupt" data-art="xlsx">Excel herunterladen</button><button data-art="staende">Zählerstände als CSV</button><button data-art="verbrauch">Verbrauch als CSV</button></div>
+      <p class="klein" id="estatus" role="status"></p>
+    </div>
+  </section>
+</main>
+<script>
+'use strict'
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)]
+const el = (n, a = {}, ...k) => { const e = document.createElement(n); for (const [i, v] of Object.entries(a)) i in e && i !== 'list' ? e[i] = v : e.setAttribute(i, v); e.append(...k); return e }
+const sv = (n, a = {}, t) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const [i, v] of Object.entries(a)) e.setAttribute(i, v); if (t != null) e.textContent = t; return e }
+let info, zone, spanne = 'tag', gewaehlt, raster = 'monat', tag
+const zahl = (v, n = 1) => v == null ? '–' : v.toLocaleString('de-DE', {minimumFractionDigits: n, maximumFractionDigits: n})
+const stellen = z => z.einheit === 'm³' ? 3 : 1
+const euro = v => v.toLocaleString('de-DE', {style: 'currency', currency: 'EUR'})
+const fmt = (d, o) => new Date(d).toLocaleString('de-DE', {timeZone: zone, ...o})
+const VOLL = {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'}, KURZ = {...VOLL, second: undefined}
+const lokal = d => new Date(d).toLocaleString('sv-SE', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}).replace(' ', 'T')
+// Wanduhrzeit ohne Zone, damit Rechnen mit Tagen nicht an der Zeitumstellung hängt
+const wand = s => new Date(s + (s.length < 12 ? 'T00:00Z' : 'Z')), alsWand = d => d.toISOString().slice(0, 16)
+const finde = i => [...info.zaehler, ...info.berechnet].find(z => z.id === i)
+
+async function hole(p, q = {}, post) {
+  const r = await fetch('api/' + p + (post ? '' : '?' + new URLSearchParams(q)), post && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(post)})
+  const d = await r.json().catch(() => ({fehler: 'Der Server antwortet nicht. Läuft die App noch?'}))
+  if (!r.ok) throw Error(d.fehler)
+  return d
+}
+// Nur die jüngste Anfrage je Bereich darf zeichnen
+const lauf = {}
+async function lade(name, ziel, arbeit, zeichne) {
+  const n = lauf[name] = (lauf[name] || 0) + 1; ziel.classList.add('laedt')
+  try { const d = await arbeit(); if (n !== lauf[name]) return; $('#fehler').textContent = ''; zeichne(d) }
+  catch (e) { if (n === lauf[name]) $('#fehler').textContent = e.message }
+  finally { if (n === lauf[name]) ziel.classList.remove('laedt') }
+}
+const spaeter = (f, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(f, ms) } }
+
+// ------------------------------------------------------------ Zählerstände
+function setze(s) {
+  const j = lokal(Date.now()); if (s > j) s = j
+  $('#t').value = s; $('#t').max = j; $('#regler').value = +s.slice(11, 13) * 60 + +s.slice(14, 16); standSpaeter()
+}
+const standSpaeter = spaeter(() => { zeigeStand(); zeigeVerlauf() }, 200)
+function zeigeStand() {
+  const t = $('#t').value; if (!t) return
+  lade('stand', $('#standtabelle'), () => hole('stand', {t}), d => {
+    $('#standtitel').textContent = 'Zählerstände am ' + fmt(d.t, KURZ) + ' Uhr'
+    $('#standtabelle tbody').replaceChildren(...info.zaehler.map(z => {
+      const s = d.staende[z.id], n = stellen(z), w = el('td', {className: 'r'})
+      if (s.wert == null) w.append(el('span', {className: 'klein'}, 'noch keine Daten'))
+      else {
+        w.append(el('span', {className: 'stand zahl'}, (s.art === 'geschaetzt' ? '≈ ' : '') + zahl(s.wert, n)), ' ' + z.einheit)
+        if (s.art === 'geschaetzt') w.append(el('div', {className: 'warn'}, `⚠ Kein Messwert, sicher zwischen ${zahl(s.min, n)} und ${zahl(s.max, n)}`))
+      }
+      const b = el('td', {className: 'breit klein'}, s.gemessen ? fmt(s.gemessen, VOLL) : '')
+      if (s.art === 'geschaetzt') b.append(el('div', {}, 'nächster Wert ' + fmt(s.danach, VOLL)))
+      const r = el('tr', {className: z.id === gewaehlt ? 'an' : ''}, el('td', {}, el('button', {title: 'Verlauf anzeigen'}, z.name), el('div', {className: 'klein'}, z.ort + (s.alt ? ', Vorgängerzähler' : ''))), w, b)
+      r.onclick = () => { gewaehlt = z.id; $$('#standtabelle tr').forEach(x => x.classList.toggle('an', x === r)); zeigeVerlauf() }
+      return r
+    }))
+  })
+}
+function fenster() {
+  const d = wand($('#t').value.slice(0, 10)), y = d.getUTCFullYear(), m = d.getUTCMonth(), T = 864e5
+  if (spanne === 'tag') return [d, new Date(+d + T)]
+  if (spanne === 'woche') { const a = new Date(+d - (d.getUTCDay() + 6) % 7 * T); return [a, new Date(+a + 7 * T)] }
+  return spanne === 'monat' ? [new Date(Date.UTC(y, m)), new Date(Date.UTC(y, m + 1))] : [new Date(Date.UTC(y, 0)), new Date(Date.UTC(y + 1, 0))]
+}
+function zeigeVerlauf() {
+  if (!$('#t').value) return
+  const z = finde(gewaehlt), [a, b] = fenster()
+  $$('#spanne button').forEach(x => x.setAttribute('aria-pressed', x.dataset.s === spanne))
+  lade('verlauf', $('#verlauf'), () => hole('verlauf', {zaehler: z.id, von: alsWand(a), bis: alsWand(b)}), d => {
+    $('#verlauftitel').textContent = `${z.name}, Zählerstand in ${z.einheit}`
+    linie(d, z, +a, +b)
+    $('#luecken').replaceChildren(...(d.luecken.length ? [el('p', {className: 'warn'}, `⚠ ${d.luecken.length === 1 ? 'Eine Lücke' : d.luecken.length + ' Lücken'} ohne Messwerte in diesem Zeitraum` + (d.luecken.length > 12 ? ', hier die letzten 12' : '')),
+      el('table', {}, el('tbody', {}, ...d.luecken.slice(-12).map(l => el('tr', {}, el('td', {}, fmt(l[0], KURZ) + ' bis ' + fmt(l[1], KURZ)), el('td', {className: 'r zahl'}, zahl(l[2], stellen(z)) + ' ' + z.einheit + ' gezählt')))))] : []))
+  })
+}
+function takte(lo, hi, n) { // runde Achsenwerte
+  const roh = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(roh)), s = [1, 2, 5, 10].find(x => x * p >= roh) * p, r = []
+  for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + s * 1e-6; v += s) r.push(+v.toFixed(6))
+  return [r, Math.max(0, -Math.floor(Math.log10(s) + 1e-9))]
+}
+function linie(d, z, a, b) {
+  const box = $('#verlauf'), W = Math.max(300, box.clientWidth), H = 300, u = 28, o = 12, alle = d.punkte.flat()
+  if (!alle.length) return box.replaceChildren(el('p', {className: 'klein'}, 'In diesem Zeitraum liegen keine Daten vor.'))
+  const w = s => +wand(lokal(s)) + (new Date(s).getTime() % 6e4)
+  let lo = Math.min(...alle.map(p => p[1])), hi = Math.max(...alle.map(p => p[1])); if (hi - lo < .5) { lo -= .25; hi += .25 }
+  const [ty, nk] = takte(lo, hi, 5), l = 16 + 7.2 * Math.max(...ty.map(v => zahl(v, nk).length)), R = W - 8
+  const x = t => l + (t - a) / (b - a) * (R - l), y = v => H - u - (v - lo) / (hi - lo) * (H - u - o)
+  const s = sv('svg', {viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': `Verlauf ${z.name}`})
+  for (const v of ty) s.append(sv('line', {x1: l, x2: R, y1: y(v), y2: y(v), stroke: 'var(--linie)'}), sv('text', {x: l - 8, y: y(v) + 4, 'text-anchor': 'end'}, zahl(v, nk)))
+  const T = 864e5, eng = W < 600
+  if (spanne === 'jahr') for (let m = 0; m < 12; m += eng ? 2 : 1) { const t = Date.UTC(new Date(a).getUTCFullYear(), m); s.append(sv('text', {x: x(t), y: H - 8}, new Date(t).toLocaleString('de-DE', {month: 'short', timeZone: 'UTC'}))) }
+  else { const st = spanne === 'tag' ? T / (eng ? 4 : 8) : spanne === 'woche' ? T : T * (eng ? 7 : 3)
+    for (let t = a; t < b; t += st) s.append(sv('text', {x: x(t), y: H - 8}, new Date(t).toLocaleString('de-DE', spanne === 'tag' ? {hour: '2-digit', minute: '2-digit', timeZone: 'UTC'} : {day: 'numeric', month: 'numeric', timeZone: 'UTC'}))) }
+  for (const g of d.luecken) s.append(sv('rect', {x: x(w(g[0])), y: o, width: Math.max(2, x(w(g[1])) - x(w(g[0]))), height: H - u - o, fill: 'var(--luecke)'}))
+  for (const r of d.punkte) s.append(sv('path', {d: 'M' + r.map(p => x(w(p[0])).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join('L'), fill: 'none', stroke: 'var(--s1)', 'stroke-width': 2, 'stroke-linejoin': 'round'}))
+  const m = +wand($('#t').value), wert = t => { // letzter Stand bis t, in einer Lücke auf der Verbindungslinie
+    let k = null; for (const p of alle) { if (w(p[0]) > t) { if (k && d.luecken.some(g => w(g[0]) <= t && t < w(g[1]))) return [t, k[1] + (p[1] - k[1]) * (t - w(k[0])) / (w(p[0]) - w(k[0]))]; break } k = p } return k }
+  const marke = sv('g'); s.append(marke)
+  if (m >= a && m <= b) { marke.append(sv('line', {x1: x(m), x2: x(m), y1: o, y2: H - u, stroke: 'var(--text)', 'stroke-width': 1.5})); const k = wert(m); if (k) marke.append(sv('circle', {cx: x(m), cy: y(k[1]), r: 5, fill: 'var(--s1)', stroke: 'var(--karte)', 'stroke-width': 2})) }
+  const faden = sv('line', {y1: o, y2: H - u, stroke: 'var(--leise)', visibility: 'hidden'}), tip = el('div', {className: 'tip', hidden: true}); s.append(faden)
+  const wo = e => { const r = s.getBoundingClientRect(); return Math.min(b, Math.max(a, a + ((e.clientX - r.left) * W / r.width - l) / (R - l) * (b - a))) }
+  s.onpointermove = e => {
+    const t = wo(e), k = wert(t); if (!k) return
+    faden.setAttribute('x1', x(t)); faden.setAttribute('x2', x(t)); faden.setAttribute('visibility', 'visible')
+    const g = d.luecken.some(g => w(g[0]) < t && t < w(g[1]))
+    tip.replaceChildren(el('b', {}, zahl(k[1], stellen(z)) + ' ' + z.einheit), new Date(t).toLocaleString('de-DE', {...KURZ, timeZone: 'UTC'}) + (g ? ', geschätzt' : ''))
+    tip.hidden = false; tip.style.left = Math.min(W - tip.offsetWidth, Math.max(0, x(t) + 12)) + 'px'; tip.style.top = '16px'
+  }
+  s.onpointerleave = () => { tip.hidden = true; faden.setAttribute('visibility', 'hidden') }
+  s.onclick = e => setze(alsWand(new Date(wo(e))))
+  box.replaceChildren(s, tip)
+}
+
+// ------------------------------------------------------------ Verbrauch
+const TITEL = {tag: {day: 'numeric', month: 'long', year: 'numeric'}, monat: {month: 'long', year: 'numeric'}, jahr: {year: 'numeric'}}
+function zeigeVerbrauch() {
+  const z = finde($('#vz').value), q = {zaehler: z.id, raster, tag: alsWand(tag)}
+  $$('#raster button').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === raster))
+  $('#zurueck').disabled = $('#vor').disabled = raster === 'jahre'
+  lade('verbrauch', $('#saeulen'), () => hole('verbrauch', q), d => {
+    $('#vtitel').textContent = z.name + (raster === 'jahre' ? ', alle Jahre' : ', ' + tag.toLocaleString('de-DE', {...TITEL[raster], timeZone: 'UTC'}))
+    const s = d.summe; $('#vsumme').textContent = s?.wert == null ? 'Für diesen Zeitraum fehlen Daten.' : `${zahl(s.wert, stellen(z))} ${z.einheit} insgesamt` + (s.unvollstaendig ? ', die Daten beginnen erst in diesem Zeitraum' : '') + (s.geschaetzt ? ', Anfang oder Ende geschätzt, weil dort kein Messwert vorliegt' : '')
+    saeulen(d, z)
+  })
+  lade('bilanz', $('#bilanz'), () => hole('bilanz', q), b => {
+    $('#bilanz').hidden = b.gesamt == null; if (b.gesamt == null) return
+    const p = v => v == null ? '–' : zahl(v * 100, 0) + ' %'
+    $('#bilanz .kacheln').replaceChildren(kachel('Autarkiegrad', p(b.autarkie), 'Anteil am Verbrauch aus eigener PV'), kachel('Eigenverbrauchsquote', p(b.quote), 'Anteil der PV, der im Haus bleibt'),
+      kachel('Gesamtverbrauch', zahl(b.gesamt, 0) + ' kWh', zahl(b.netzbezug, 0) + ' kWh davon aus dem Netz'), kachel('PV-Erzeugung', zahl(b.pv, 0) + ' kWh', zahl(b.einspeisung, 0) + ' kWh davon eingespeist'),
+      b.ersparnis == null ? kachel('Ersparnis durch die PV', '–', 'Dafür fehlt der Arbeitspreis beim Netzbezug, siehe Prognose') : kachel('Ersparnis durch die PV', euro(b.ersparnis), 'Eigenverbrauch, den du nicht kaufen musstest'),
+      ...(b.verguetung == null ? [] : [kachel('Einspeisevergütung', euro(b.verguetung), b.ersparnis == null ? '' : `zusammen ${euro(b.ersparnis + b.verguetung)} durch die PV`)]))
+  })
+}
+const kachel = (n, w, t = '') => el('div', {className: 'kachel'}, el('span', {className: 'klein'}, n), el('b', {}, w), el('span', {className: 'klein'}, t))
+const bname = s => fmt(s.von, raster === 'tag' ? {hour: '2-digit', minute: '2-digit'} : raster === 'monat' ? {weekday: 'short', day: 'numeric', month: 'numeric'} : raster === 'jahr' ? {month: 'long'} : {year: 'numeric'})
+const bkurz = s => fmt(s.von, raster === 'tag' ? {hour: 'numeric'} : raster === 'monat' ? {day: 'numeric'} : raster === 'jahr' ? {month: 'short'} : {year: 'numeric'}).replace(' Uhr', '').replace(/\.$/, '')
+const zusatz = s => (s.laeuft ? ' (läuft noch)' : '') + (s.geschaetzt ? ' (geschätzt)' : '') + (s.unvollstaendig && s.wert != null ? ' (Daten unvollständig)' : '')
+function saeulen(d, z) {
+  const box = $('#saeulen'), W = Math.max(300, box.clientWidth), H = 280, u = 28, o = 12, S = d.saeulen, V = d.vorjahr || [], n = S.length
+  const hatV = V.some(v => v.wert != null), werte = [...S, ...V].map(s => s.wert).filter(v => v != null)
+  if (!werte.length) { box.replaceChildren(el('p', {className: 'klein'}, 'In diesem Zeitraum liegen keine Daten vor.')); $('#vlegende').replaceChildren(); $('#vtabelle').replaceChildren(); return }
+  const hi = Math.max(...werte, z.einheit === 'm³' ? .01 : .1), lo = Math.min(0, ...werte), [ty, nk] = takte(lo, hi * 1.05, 5), l = 16 + 7.2 * Math.max(...ty.map(v => zahl(v, nk).length)), R = W - 4
+  const y = v => H - u - (v - lo) / (hi * 1.05 - lo) * (H - u - o), band = (R - l) / n, br = Math.min(24, Math.max(1, (band - 4) / (hatV ? 2 : 1) - (hatV ? 1 : 0)))
+  const s = sv('svg', {viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': `Verbrauch ${z.name}, Werte in der Tabelle darunter`}), tip = el('div', {className: 'tip', hidden: true})
+  for (const v of ty) s.append(sv('line', {x1: l, x2: R, y1: y(v), y2: y(v), stroke: 'var(--linie)'}), sv('text', {x: l - 8, y: y(v) + 4, 'text-anchor': 'end'}, zahl(v, nk)))
+  const saeule = (x, v, f, offen) => { const h = Math.abs(y(v) - y(0)), r = Math.min(4, br / 2, h), b = y(0), k = v < 0 ? 1 : -1
+    return sv('path', {d: `M${x} ${b}v${k * (h - r)}q0 ${k * r} ${r} ${k * r}h${br - 2 * r}q${r} 0 ${r} ${-k * r}v${-k * (h - r)}z`, fill: f, ...(offen ? {'fill-opacity': .55} : {})}) }
+  const jede = Math.ceil(n * (raster === 'jahr' ? 34 : raster === 'jahre' ? 44 : 24) / (R - l))
+  S.forEach((b, i) => {
+    const m = l + band * (i + .5), g = sv('g', {tabindex: 0, 'aria-label': `${bname(b)}: ${zahl(b.wert, stellen(z))} ${z.einheit}`})
+    g.append(sv('rect', {x: l + band * i, y: o, width: band, height: H - u - o, fill: 'transparent'}))
+    if (hatV && V[i]?.wert != null) g.append(saeule(m - br - 1, V[i].wert, 'var(--vor)'))
+    if (b.wert != null) g.append(saeule(hatV ? m + 1 : m - br / 2, b.wert, 'var(--s1)', b.laeuft))
+    if (i % jede === 0) s.append(sv('text', {x: m, y: H - 8, 'text-anchor': 'middle'}, bkurz(b)))
+    const an = () => { tip.replaceChildren(el('b', {}, b.wert == null ? 'keine Daten' : `${zahl(b.wert, stellen(z))} ${z.einheit}`), bname(b) + zusatz(b)); if (hatV) tip.append(el('div', {}, `Vorjahr: ${zahl(V[i]?.wert, stellen(z))} ${z.einheit}`)); if (b.temperatur != null) tip.append(el('div', {}, `Außen im Mittel ${zahl(b.temperatur)} °C`)); tip.hidden = false
+      tip.style.left = Math.min(W - tip.offsetWidth, Math.max(0, m - tip.offsetWidth / 2)) + 'px'; tip.style.top = '0' }
+    g.onpointerenter = g.onfocus = an; g.onpointerleave = g.onblur = () => tip.hidden = true
+    s.append(g)
+  })
+  box.replaceChildren(s, tip)
+  const lg = (f, t) => el('span', {}, el('i', {style: `background:${f}`}), t)
+  $('#vlegende').replaceChildren(...(hatV ? [lg('var(--s1)', 'Gewählter Zeitraum'), lg('var(--vor)', 'Ein Jahr davor')] : []))
+  const hatT = S.some(b => b.temperatur != null)
+  $('#vtabelle').replaceChildren(el('thead', {}, el('tr', {}, el('th', {}, 'Zeitraum'), el('th', {className: 'r'}, z.einheit), ...(hatV ? [el('th', {className: 'r'}, 'Vorjahr')] : []), ...(hatT ? [el('th', {className: 'r'}, 'Außen °C')] : []))),
+    el('tbody', {}, ...S.map((b, i) => el('tr', {}, el('td', {}, bname(b) + zusatz(b)), el('td', {className: 'r zahl'}, zahl(b.wert, stellen(z))), ...(hatV ? [el('td', {className: 'r zahl'}, zahl(V[i]?.wert, stellen(z)))] : []), ...(hatT ? [el('td', {className: 'r zahl'}, zahl(b.temperatur))] : [])))))
+}
+
+// ------------------------------------------------------------ Prognose
+function zeigePrognose() {
+  const z = finde($('#pz').value), n = z.einheit === 'm³' ? 1 : 0
+  tarifformular(z)
+  lade('prognose', $('#pkacheln'), () => hole('prognose', {zaehler: z.id}), p => {
+    const datum = d => fmt(d, {day: '2-digit', month: '2-digit', year: 'numeric'})
+    $('#ptitel').textContent = `${z.name}, ${datum(p.von)} bis ${datum(+new Date(p.bis) - 1000)}`
+    if (!p.moeglich) { $('#pkacheln').replaceChildren(); $('#pweg').textContent = 'Für eine Prognose fehlen Daten seit Beginn des Abrechnungsjahres.'; return }
+    const k = [kachel('Prognose fürs ganze Jahr', '≈ ' + zahl(p.summe, n) + ' ' + z.einheit, p.vorjahr ? `Vorjahr ${zahl(p.vorjahr, n)} ${z.einheit} (${p.summe >= p.vorjahr ? '+' : '−'}${zahl(Math.abs(p.summe / p.vorjahr - 1) * 100, 0)} %)` : ''), kachel('Bisher gemessen', zahl(p.ist, n) + ' ' + z.einheit, `noch etwa ${zahl(p.rest, n)} ${z.einheit}`)]
+    const c = p.kosten
+    if (c) {
+      k.push(kachel(z.ertrag ? 'Vergütung im Jahr' : 'Kosten im Jahr', '≈ ' + euro(c.summe), `davon bisher ${euro(c.bisher)}`))
+      if (c.abschlag) k.push(kachel(c.abschlag >= c.summe ? 'Voraussichtliches Guthaben' : 'Voraussichtliche Nachzahlung', '≈ ' + euro(Math.abs(c.abschlag - c.summe)), `Abschläge zusammen ${euro(c.abschlag)}`))
+    }
+    const g = p.wetter
+    if (g?.kaelter != null) k.push(kachel('Wetter bisher', Math.abs(g.kaelter) < .005 ? 'wie üblich' : zahl(Math.abs(g.kaelter) * 100, 0) + ' % ' + (g.kaelter > 0 ? 'kälter' : 'milder'), 'nach Gradtagen, verglichen mit den Vorjahren'))
+    $('#pkacheln').replaceChildren(...k)
+    $('#pweg').textContent = (p.weg === 'gradtage' ? `Heizung nach Gradtagen gerechnet: etwa ${zahl(g.fest)} kWh am Tag fest und ${zahl(g.je_gradtag, 2)} kWh je Gradtag, für den Rest des Jahres mit dem mittleren Wetter der letzten ${g.jahre} Jahre.` + (z.id === z.heizung ? '' : ' Alles andere nach dem Vorjahr.') : p.weg === 'vorjahr' ? `Gerechnet mit demselben Zeitraum des Vorjahres, angepasst an deinen Verbrauch der letzten Monate (${zahl(p.faktor * 100, 0)} % vom Vorjahr).` : 'Vom Vorjahr fehlen Daten, deshalb gleichmäßig hochgerechnet. Jahreszeiten sind dabei nicht berücksichtigt.') + (c?.unvollstaendig ? ' Für einen Teil des Jahres ist kein Tarif eingetragen, die Kosten sind deshalb zu niedrig.' : '') + (g ? ' Wetterdaten: Deutscher Wetterdienst, Station ' + info.wetter.station + '.' : '') + (z.heizung && info.wetter?.fehler ? ' Die Wetterdaten ließen sich zuletzt nicht laden: ' + info.wetter.fehler : '')
+  })
+}
+const komma = v => String(v ?? '').replace('.', ','), punkt = s => Number(String(s).trim().replace(',', '.') || 0)
+function tarifformular(z) {
+  const t = info.tarife[z.id] || {beginn: '01-01', tarife: []}, ct = z.einheit === 'kWh'
+  $('#ttitel').textContent = z.ertrag ? 'Vergütung' : 'Tarife'; $('#tok').textContent = ''
+  $('#thinweis').textContent = z.ertrag ? 'Trage die Vergütung ein, dann rechnet das Energiebuch die Einnahmen aus.' : 'Trage die Bruttopreise ein. Bei einer Preisänderung einen weiteren Tarif mit neuem Datum hinzufügen.'
+  $('#beginn').value = t.beginn.split('-').reverse().join('.') + '.'
+  const zeile = (x = {}) => {
+    const f = (n, k, v, a = {}) => el('label', {}, n, el('input', {value: v, 'data-k': k, inputMode: 'decimal', ...a}))
+    const r = el('div', {className: 'tarif'}, f('Gültig ab', 'ab', x.ab || '', {type: 'date', required: true}), f(ct ? 'Cent je kWh' : 'Euro je m³', 'preis', x.preis == null ? '' : komma(+(x.preis * (ct ? 100 : 1)).toFixed(6)), {required: true}),
+      ...(z.ertrag ? [] : [f('Grundpreis, € im Monat', 'grund', komma(x.grund)), f('Abschlag, € im Monat', 'abschlag', komma(x.abschlag))]), el('button', {type: 'button', onclick: () => r.remove()}, 'Entfernen'))
+    return r
+  }
+  $('#tzeilen').replaceChildren(...t.tarife.map(zeile)); $('#tneu').onclick = () => { $('#tzeilen').append(zeile()); $('#tzeilen').lastChild.querySelector('input').focus() }
+  $('#tarife').onsubmit = async e => {
+    e.preventDefault(); const [d, m] = $('#beginn').value.split('.').map(x => x.padStart(2, '0'))
+    const l = $$('.tarif').map(r => { const o = {grund: 0, abschlag: 0}; for (const i of r.querySelectorAll('input')) o[i.dataset.k] = i.dataset.k === 'ab' ? i.value : punkt(i.value); if (ct) o.preis = +(o.preis / 100).toFixed(8); return o })
+    try { info.tarife[z.id] = await hole('tarife', {}, {zaehler: z.id, beginn: `${m}-${d}`, tarife: l}); $('#fehler').textContent = ''; zeigePrognose(); $('#tok').textContent = 'Gespeichert' }
+    catch (f) { $('#tok').textContent = f.message }
+  }
+}
+
+// ------------------------------------------------------------ Export
+$$('#export button').forEach(b => b.onclick = async () => {
+  const q = {von: $('#evon').value + 'T00:00', bis: $('#ebis').value + 'T00:00', schritt: $('#eschritt').value, art: b.dataset.art}, s = $('#estatus')
+  if (!$('#evon').value || !$('#ebis').value) { s.textContent = 'Bitte Anfang und Ende wählen.'; return }
+  s.textContent = 'Datei wird erstellt, das kann bei vielen Zeilen etwas dauern.'; $$('#export button').forEach(x => x.disabled = true)
+  try {
+    const r = await fetch('api/export?' + new URLSearchParams(q)); if (!r.ok) throw Error((await r.json().catch(() => ({}))).fehler || 'Der Server antwortet nicht. Läuft die App noch?')
+    const u = URL.createObjectURL(await r.blob()), n = r.headers.get('Content-Disposition').match(/"(.+)"/)[1]
+    el('a', {href: u, download: n}).click(); setTimeout(() => URL.revokeObjectURL(u), 6e4); s.textContent = n + ' ist fertig.'
+  } catch (e) { s.textContent = e.message } finally { $$('#export button').forEach(x => x.disabled = false) }
+})
+
+// ------------------------------------------------------------ Start
+const ZEIGE = {stand: () => setze($('#t').value || lokal(Date.now())), verbrauch: zeigeVerbrauch, prognose: zeigePrognose, export() { const j = lokal(Date.now()).slice(0, 10); $('#evon').max = $('#ebis').max = j; $('#ebis').value ||= j; $('#evon').value ||= j.slice(0, 8) + '01' }}
+let offen = 'stand'
+$$('nav button').forEach(b => b.onclick = () => { offen = b.dataset.tab; $$('nav button').forEach(x => x.setAttribute('aria-selected', x === b)); $$('main section').forEach(s => s.hidden = s.id !== offen); ZEIGE[offen]() })
+$('#t').onchange = () => $('#t').value && setze($('#t').value)
+$('#regler').oninput = () => setze($('#t').value.slice(0, 11) + new Date($('#regler').value * 6e4).toISOString().slice(11, 16))
+$$('#schritte button').forEach(b => b.onclick = () => setze(alsWand(new Date(+wand($('#t').value) + b.dataset.m * 6e4))))
+$('#jetzt').onclick = () => setze(lokal(Date.now()))
+$$('#spanne button').forEach(b => b.onclick = () => { spanne = b.dataset.s; zeigeVerlauf() })
+$$('#raster button').forEach(b => b.onclick = () => { raster = b.dataset.r; zeigeVerbrauch() })
+const blaettern = n => { const y = tag.getUTCFullYear(), m = tag.getUTCMonth(); tag = raster === 'tag' ? new Date(+tag + n * 864e5) : raster === 'monat' ? new Date(Date.UTC(y, m + n)) : new Date(Date.UTC(y + n, m)); zeigeVerbrauch() }
+$('#zurueck').onclick = () => blaettern(-1); $('#vor').onclick = () => blaettern(1)
+$('#vz').onchange = zeigeVerbrauch; $('#pz').onchange = zeigePrognose
+addEventListener('resize', spaeter(() => ['stand', 'verbrauch'].includes(offen) && ZEIGE[offen](), 300))
+hole('info').then(d => {
+  info = d; zone = d.zone; gewaehlt = d.zaehler[0].id; tag = wand(lokal(d.jetzt).slice(0, 10))
+  for (const s of ['#vz', '#pz']) $(s).append(...[...d.berechnet, ...d.zaehler].map(z => el('option', {value: z.id}, z.name)))
+  $('#pz').value = d.zaehler[0].id
+  setze(lokal(d.jetzt))
+}).catch(e => $('#fehler').textContent = e.message)
+</script>
+</body>
+</html>

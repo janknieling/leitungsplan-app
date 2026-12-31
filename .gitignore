@@ -7,6 +7,8 @@ daten.json
 grundriss.json
 leitungen.json
 wissen.json
+tarife.json
+options.json
 haus-im-zeitverlauf.html
 *.csv
 *.zip
