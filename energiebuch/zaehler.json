@@ -1,0 +1,15 @@
+{
+  "zaehler": [
+    {"id": "netzbezug", "name": "Netzbezug", "ort": "Zweirichtungszähler", "einheit": "kWh", "entity": "netzbezug_zaehlerstand", "heizung": "waermepumpe"},
+    {"id": "einspeisung", "name": "Einspeisung", "ort": "Zweirichtungszähler", "einheit": "kWh", "entity": "einspeisung_zaehlerstand", "ertrag": true},
+    {"id": "haushalt", "name": "Haushalt", "ort": "Unterzähler", "einheit": "kWh", "entity": "haushalt_zaehlerstand"},
+    {"id": "pv", "name": "PV-Erzeugung", "ort": "Erzeugungszähler", "einheit": "kWh", "entity": "pv_zaehlerstand", "vorgaenger": ["pv_zaehlerstand_alt"], "ertrag": true},
+    {"id": "wallbox", "name": "Wallbox", "ort": "Carport", "einheit": "kWh", "entity": "wallbox_zaehlerstand"},
+    {"id": "wasser", "name": "Wasser", "ort": "Hauptzähler", "einheit": "m³", "entity": "wasser_zaehlerstand", "sprung": 0.05}
+  ],
+  "berechnet": [
+    {"id": "gesamt", "name": "Gesamtverbrauch", "ort": "Netzbezug + PV − Einspeisung", "einheit": "kWh", "formel": {"netzbezug": 1, "pv": 1, "einspeisung": -1}, "heizung": "waermepumpe"},
+    {"id": "eigenverbrauch", "name": "PV-Eigenverbrauch", "ort": "PV − Einspeisung", "einheit": "kWh", "formel": {"pv": 1, "einspeisung": -1}, "ertrag": true},
+    {"id": "waermepumpe", "name": "Wärmepumpe", "ort": "Netzbezug − Haushalt − Wallbox", "einheit": "kWh", "formel": {"netzbezug": 1, "haushalt": -1, "wallbox": -1}, "heizung": "waermepumpe"}
+  ]
+}
